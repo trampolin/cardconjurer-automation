@@ -1,0 +1,86 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "default_agent": "orchestrator",
+
+  "references": {
+    "mpc-autofill": {
+      "repository": "chilli-axe/mpc-autofill",
+      "description": "Source of MPC Autofill. Use to verify the exact XML order format (root element, details, fronts/backs, slots, ids, cardback, stock, brackets) that pkg/mpc must produce."
+    }
+  },
+
+  "mcp": {
+    "playwright": {
+      "type": "local",
+      "command": ["npx", "-y", "@playwright/mcp@latest", "--headless", "--isolated"],
+      "enabled": true,
+      "timeout": 30000
+    },
+    "context7": {
+      "type": "remote",
+      "url": "https://mcp.context7.com/mcp",
+      "enabled": true
+    }
+  },
+
+  "permission": {
+    "bash": {
+      "*": "ask",
+
+      "ls *": "allow",
+      "ls": "allow",
+      "pwd": "allow",
+      "which *": "allow",
+      "wc *": "allow",
+      "diff *": "allow",
+      "echo *": "allow",
+      "head *": "allow",
+      "tail *": "allow",
+      "grep *": "allow",
+      "rg *": "allow",
+      "sort *": "allow",
+      "sort": "allow",
+      "uniq *": "allow",
+      "uniq": "allow",
+      "cut *": "allow",
+      "cat *": "allow",
+      "cd *": "allow",
+
+      "git status*": "allow",
+      "git diff*": "allow",
+      "git log*": "allow",
+      "git show*": "allow",
+      "git branch": "allow",
+      "git branch -a*": "allow",
+      "git branch -v*": "allow",
+      "git ls-files*": "allow",
+      "git check-ignore*": "allow",
+      "git blame*": "allow",
+      "git rev-parse*": "allow",
+
+      "go version": "allow",
+      "go env*": "allow",
+      "go list*": "allow",
+      "go build*": "allow",
+      "go vet*": "allow",
+      "go test*": "allow",
+      "gofmt -l*": "allow",
+      "gofmt -d*": "allow",
+
+      "rm -rf*": "ask",
+      "git add*": "ask",
+      "git commit*": "deny",
+      "git push*": "deny",
+      "git reset --hard*": "deny",
+      "git clean*": "deny",
+      "git checkout -- *": "deny",
+      "git restore*": "deny",
+      "git stash*": "deny",
+      "git rebase*": "deny",
+      "git merge*": "deny",
+      "git tag*": "deny"
+    },
+    "playwright_*": "deny",
+    "context7_*": "deny"
+  }
+}

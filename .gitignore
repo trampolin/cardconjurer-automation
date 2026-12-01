@@ -178,3 +178,9 @@ cython_debug/
 
 # PyPI configuration file
 .pypirc
+
+projects/
+
+# opencode local artifacts
+.opencode/node_modules/
+.opencode/package-lock.json

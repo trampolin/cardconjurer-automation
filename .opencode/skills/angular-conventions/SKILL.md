@@ -1,0 +1,81 @@
+---
+name: angular-conventions
+description: Angular 20 + Angular Material conventions for the cardconjurer-automation web UI in frontend/ - standalone components, signals, inject(), new control flow, typed reactive forms, Material 3 theming, the typed API service against docs/api.md, job progress via Server-Sent Events, and Karma/Jasmine unit tests. Use when writing, reviewing or testing anything under frontend/.
+---
+
+# Angular conventions
+
+Stack (from `frontend/package.json`): Angular 20.0, Angular Material/CDK 20, RxJS 7.8,
+zone.js 0.15, TypeScript 5.8, Karma + Jasmine. Build with `@angular/build:application`.
+Use context7 for current API docs; Angular changes quickly.
+
+## Structure
+
+```
+frontend/src/app/
+  app.ts, app.config.ts, app.routes.ts
+  core/api/            api.service.ts, api.models.ts (types mirror docs/api.md)
+  core/                cross-cutting services (e.g. job-events.service.ts)
+  components/          shared presentational components (base-layout, ...)
+  features/<feature>/  routed feature components (wizard and its steps)
+```
+
+The existing `components/wizard*` and `components/base-layout` may stay; new feature
+code goes under `features/`. File naming follows the Angular 20 style already in use:
+`wizard.ts`, `wizard.html`, `wizard.scss`, `wizard.spec.ts`, class `Wizard`.
+
+## Components
+
+- Standalone (default in v20; do not add `standalone: true`).
+- `inject()` instead of constructor injection.
+- State in `signal()`, derived state in `computed()`, side effects in `effect()` only
+  when needed. Inputs and outputs via `input()`, `input.required()`, `output()`,
+  `model()`; no `@Input`/`@Output` decorators in new code.
+- Templates use `@if`, `@for (x of xs; track x.id)`, `@switch`, `@defer`; no
+  `*ngIf`/`*ngFor`.
+- `changeDetection: ChangeDetectionStrategy.OnPush` for new components.
+- Typed reactive forms (`FormBuilder.nonNullable`), validators matching the error
+  messages shown. A stepper step's `[stepControl]` is bound to its form so "Next" is
+  blocked when invalid (`linear` stepper).
+- Keep components thin; HTTP and orchestration live in services.
+
+## Material
+
+- Import individual Material components or modules per component.
+- Theme: currently the prebuilt `azure-blue` in `angular.json` build styles (tests use
+  `cyan-orange`; align them). For customization, switch to a Sass theme with
+  `mat.theme(...)` in `styles.scss` and use `--mat-sys-*` tokens in component styles.
+- Use `mat-stepper` for the wizard, `mat-progress-bar` for job progress,
+  `mat-table` or `mat-list` for card status, `MatSnackBar` for errors.
+- Keep component styles under the budgets in `angular.json` (4 kB warning per component).
+
+## API access
+
+- One `ApiService` (`providedIn: 'root'`) with one method per endpoint in
+  `docs/api.md`, returning typed `Observable`s. Types in `api.models.ts` mirror the
+  contract field by field. If the contract lacks something, stop and report.
+- `provideHttpClient(withFetch())` in `app.config.ts`. Base URL is relative (`/api/...`);
+  in dev use `proxy.conf.json` (`ng serve --proxy-config`) to forward `/api` to the
+  Go server on `:8080`, so no CORS config is needed in production.
+- File uploads via `FormData` (decklist CSV, artwork PNGs), with upload progress
+  through `reportProgress: true, observe: 'events'` if the UI shows it.
+- Job progress: `EventSource` on the SSE endpoint defined in `docs/api.md`, wrapped
+  in a service that exposes a signal or Observable. Close the `EventSource` on
+  completion, error and destroy (`DestroyRef`).
+- Errors: map the contract's error shape to a user-facing message once, in the
+  service or an interceptor.
+
+## Testing
+
+- Every component and service has a spec that tests behavior; replace generator
+  placeholder specs (`should create` only) when you touch a file. `app.spec.ts`
+  currently asserts the starter heading and must be fixed.
+- `TestBed.configureTestingModule({ imports: [Comp], providers: [provideHttpClient(), provideHttpClientTesting(), provideNoopAnimations()] })`.
+- HTTP: `HttpTestingController`, assert method, URL and body against `docs/api.md`,
+  `httpMock.verify()` in `afterEach`.
+- SSE: wrap `EventSource` creation in an injectable factory so tests can provide a fake.
+- Prefer querying the DOM by role, text or `data-testid` over CSS internals of
+  Material components; use Material component harnesses (`@angular/cdk/testing`)
+  for Material interactions.
+- Run: `npx ng test --watch=false --browsers=ChromeHeadless` (from `frontend/`),
+  then `npm run build`.
