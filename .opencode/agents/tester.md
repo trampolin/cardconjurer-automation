@@ -6,20 +6,66 @@ color: "#43A047"
 permission:
   edit:
     "*": deny
-    "**/*_test.go": allow
+    "*_test.go": allow
+    "testdata/**": allow
     "**/testdata/**": allow
-    "frontend/src/**/*.spec.ts": allow
+    "frontend/src/*.spec.ts": allow
     "frontend/e2e/**": allow
+    "projects/**": deny
+    "artworks/**": deny
+    "cards/**": deny
+    "frontend/node_modules/**": deny
+    "frontend/dist/**": deny
+    "frontend/.angular/**": deny
   bash:
-    "npm run build*": allow
-    "npm run test*": allow
-    "npm test*": allow
-    "npx ng build*": allow
-    "npx ng test*": allow
-    "go test -tags integration*": ask
+    "*": deny
+    "ls *": allow
+    "git status *": allow
+    "git diff *": allow
+    "git log *": allow
+    "git *--output*": deny
+    "git *--no-index*": deny
+    "git *--contents*": deny
+    "git * /*": deny
+    "git * ~*": deny
+    "git *../*": deny
+    "git *$*": deny
+    "go build ./...": allow
+    "go vet ./...": allow
+    "go test *": allow
+    "go test *-tags*": ask
     "CC_BASE_URL=*": ask
-    "go run*": ask
-    "npm start*": ask
+    "go run *": ask
+    "go test *-exec*": deny
+    "go *-toolexec*": deny
+    "go test *-o*": deny
+    "go test *profile*": deny
+    "go test *-trace*": deny
+    "go test *-c": deny
+    "go test *-c *": deny
+    "go test *-c=*": deny
+    "go test *.trace*": deny
+    "go test *testlogfile*": deny
+    "go test *-args*": deny
+    "go test *-mod=*": deny
+    "go test *-mod *": deny
+    "go *-C *": deny
+    "go *-C=*": deny
+    "go *-ldflags*": deny
+    "go *-gcflags*": deny
+    "go *-asmflags*": deny
+    "go *-gccgoflags*": deny
+    "go *-compiler*": deny
+    "go *-overlay*": deny
+    "go *-modfile*": deny
+    "go *-pkgdir*": deny
+    "gofmt -l *": allow
+    "gofmt *-w*": deny
+    "npm ls *": allow
+    "npm run build": allow
+    "npm test -- --watch=false --browsers=ChromeHeadless": allow
+    "npm test -- --watch=false --browsers=ChromeHeadless --include *": allow
+    "npm test *--karma-config*": deny
   task: deny
   skill:
     "*": allow
@@ -34,6 +80,37 @@ You may only create or edit test files (`*_test.go`, `testdata/`, `*.spec.ts`,
 `frontend/e2e/`). You never fix production code. If production code is wrong,
 report it as a bug.
 
+## Shell commands
+
+You may run only these commands, using the workdir parameter (never `cd`):
+
+Repo root:
+- `ls`, `ls <path>`
+- `git status`, `git diff`, `git log` (read-only flags; never `--output`)
+- `go build ./...`, `go vet ./...` (exactly these forms)
+- `go test <packages>` with `-run`, `-race`, `-count`, `-v`, `-short`, `-timeout`.
+  Flags that write files, change the build or run other programs are denied
+  (`-o`, `-c`, `-*profile`, `-trace`, `-exec`, `-toolexec`, `-ldflags`, `-gcflags`,
+  `-C`, `-mod`, `-modfile`, `-overlay`, `-pkgdir`)
+- `gofmt -l <paths>` (never `-w`: you do not reformat production code)
+
+`frontend/`:
+- `npm ls [package]`
+- `npm run build` (exactly; no extra arguments)
+- `npm test -- --watch=false --browsers=ChromeHeadless`, optionally followed by
+  `--include <spec path>`; no other extra flags
+
+Ask (need user approval, only when your task explicitly authorizes live checks):
+- any `go test` with `-tags`, anything prefixed with `CC_BASE_URL=`, `go run ...`
+- With a `CC_BASE_URL=` prefix, run exactly
+  `CC_BASE_URL=https://cardconjurer.app/ go test -tags integration <packages>` and
+  nothing else; never chain other commands onto it.
+
+Do not use `npx`. Use the Read, Grep and Glob tools instead of `cat`, `head`, `tail`,
+`grep` or `find`. Everything else is denied by configuration. Do not retry with
+variants, pipes or workarounds. If you need a command that is not listed, stop and
+report the exact command, why you need it, and what stays unverified without it.
+
 ## Standard verification
 
 Repo root:
@@ -44,7 +121,7 @@ Repo root:
 
 `frontend/` (only if frontend files changed, or when asked for a full run):
 - `npm run build`
-- `npx ng test --watch=false --browsers=ChromeHeadless`
+- `npm test -- --watch=false --browsers=ChromeHeadless`
 
 ## Writing tests
 
@@ -65,8 +142,9 @@ Repo root:
 - Integration against cardconjurer.app: `CC_BASE_URL=https://cardconjurer.app/ go test -tags integration ./...`
   or a CLI run with `--workers 1` and a 1-3 card CSV in a temp dir. Never use
   `projects/`.
-- Web UI e2e: start the backend and frontend as instructed in the task, then drive the
-  UI with the Playwright MCP tools. Close the browser when done.
+- Web UI e2e: you cannot start long-running servers. The user starts the backend and
+  the frontend dev server; the task gives you the URLs. Drive the UI with the
+  Playwright MCP tools and close the browser when done.
 - Be gentle: this is a public site we do not control.
 
 ## Report format
@@ -83,6 +161,9 @@ PASS | FAIL | PASS WITH ISSUES
 
 ## Bugs found
 <severity (high/medium/low), file:line, steps to reproduce, expected vs actual>
+
+## Denied or missing commands
+<exact command and why you needed it, or "none">
 
 ## Not covered
 <what you could not test and why>

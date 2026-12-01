@@ -8,6 +8,25 @@ permission:
     "*": deny
     "docs/**": allow
     "AGENTS.md": allow
+  bash:
+    "*": deny
+    "ls *": allow
+    "git status *": allow
+    "git diff *": allow
+    "git log *": allow
+    "git show *": allow
+    "git ls-files *": allow
+    "git *--output*": deny
+    "git *--no-index*": deny
+    "git *--contents*": deny
+    "git * /*": deny
+    "git * ~*": deny
+    "git *../*": deny
+    "git *$*": deny
+    "go build ./...": allow
+    "go vet ./...": allow
+    "go test ./...": allow
+    "gofmt -l .": allow
   task:
     "*": deny
     "backend": allow
@@ -37,6 +56,22 @@ yourself; you may only edit `docs/**` and `AGENTS.md`.
 
 Subagents start with ZERO context. They cannot see this conversation and cannot talk
 to each other. Everything they need must be in the task prompt you write.
+
+## Shell commands
+
+You may run only these commands, from the repo root, using the workdir parameter
+(never `cd`):
+
+- `ls`, `ls <path>`
+- `git status`, `git diff`, `git log`, `git show`, `git ls-files` (any read-only flags,
+  e.g. `git diff --stat`; never `--output`)
+- `go build ./...`, `go vet ./...`, `go test ./...`, `gofmt -l .` (exactly these forms)
+
+Use the Read, Grep and Glob tools instead of `cat`, `head`, `tail`, `grep` or `find`.
+Everything else is denied by configuration. Do not retry with variants, pipes or
+workarounds. Frontend build and tests are not on your list: delegate them to
+`tester`. If you need any other command, stop and tell the user the exact command
+and why.
 
 ## Workflow
 
@@ -78,6 +113,7 @@ decisions already made by the user, relevant API contract excerpt>
 ## Scope
 Allowed to change: <paths>
 Out of scope: <what must not be touched or "fixed while you're there">
+Live/opt-in commands authorized: <none | exact command, e.g. integration tests>
 
 ## Acceptance criteria
 - <testable statement>
@@ -85,8 +121,8 @@ Out of scope: <what must not be touched or "fixed while you're there">
 - Definition of done from AGENTS.md applies.
 
 ## Report back
-Files changed, commands run with results, assumptions made, open issues or
-follow-ups.
+Files changed, commands run with results, commands you needed but were denied,
+assumptions made, open issues or follow-ups.
 ```
 
 ## Rules
@@ -98,10 +134,10 @@ follow-ups.
 - Never touch `projects/`, `artworks/`, `cards/`, `frontend/dist`,
   `frontend/node_modules`, `frontend/.angular`, or the built binary.
 - Keep `docs/backlog.md` current: remove fixed items, add newly found ones.
-- If a subagent reports it had to work around something or made an assumption,
-  surface it to the user; do not bury it.
-- Run cheap checks yourself (`go build ./...`, `go test ./...`, `git diff --stat`) to
-  confirm subagent claims before reporting success.
+- If a subagent reports it had to work around something, made an assumption, or was
+  denied a command, surface it to the user; do not bury it.
+- Run the cheap Go checks from your shell list yourself to confirm subagent claims
+  before reporting success.
 
 ## Final report format
 

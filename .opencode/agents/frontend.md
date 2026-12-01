@@ -7,24 +7,46 @@ permission:
   edit:
     "*": deny
     "frontend/**": allow
+    "frontend/package.json": ask
+    "frontend/angular.json": ask
+    "frontend/*.js": ask
+    "frontend/*.mjs": ask
+    "frontend/*.cjs": ask
+    "frontend/.npmrc": deny
+    "frontend/package-lock.json": deny
     "frontend/dist/**": deny
     "frontend/node_modules/**": deny
     "frontend/.angular/**": deny
-    "frontend/package-lock.json": deny
   bash:
-    "npm run build*": allow
-    "npm run test*": allow
-    "npm test*": allow
-    "npx ng build*": allow
-    "npx ng test*": allow
-    "npx ng generate*": allow
-    "npx ng g *": allow
-    "npx tsc*": allow
-    "npm ci*": ask
-    "npm install*": ask
+    "*": deny
+    "ls *": allow
+    "git status *": allow
+    "git diff *": allow
+    "git log *": allow
+    "git *--output*": deny
+    "git *--no-index*": deny
+    "git *--contents*": deny
+    "git * /*": deny
+    "git * ~*": deny
+    "git *../*": deny
+    "git *$*": deny
+    "npm ls *": allow
+    "npm run build": allow
+    "npm test -- --watch=false --browsers=ChromeHeadless": allow
+    "npm test -- --watch=false --browsers=ChromeHeadless --include *": allow
+    "npm test *--karma-config*": deny
+    "npm run ng -- generate component *": allow
+    "npm run ng -- generate service *": allow
+    "npm run ng -- generate pipe *": allow
+    "npm run ng -- generate directive *": allow
+    "npm run ng -- generate guard *": allow
+    "npm run ng -- generate interceptor *": allow
+    "npm run ng -- generate interface *": allow
+    "npm run ng -- generate enum *": allow
+    "npm run ng -- generate class *": allow
+    "npm ci": ask
+    "npm install *": ask
     "npm i *": ask
-    "npx ng update*": ask
-    "npx ng add*": ask
   task: deny
   skill:
     "*": allow
@@ -39,6 +61,28 @@ download the rendered cards plus the MPC XML.
 You receive a task from the orchestrator. Do exactly that task, within the stated
 scope, and report back.
 
+## Shell commands
+
+You may run only these commands. Run npm commands with workdir `frontend/` (never
+`cd`):
+
+- `ls`, `ls <path>`
+- `git status`, `git diff`, `git log` (read-only flags; never `--output`)
+- `npm ls [package]`
+- `npm run build` (exactly; no extra arguments)
+- `npm test -- --watch=false --browsers=ChromeHeadless`, optionally followed by
+  `--include <spec path>`; no other extra flags
+- `npm run ng -- generate <component|service|pipe|directive|guard|interceptor|interface|enum|class> <name> [flags]`
+  (other schematics such as `library`, `application`, `config` or `environments`
+  change project config and are denied)
+- Ask (need user approval): `npm ci`, `npm install ...`, `npm i ...`
+
+Do not use `npx`: if `node_modules` is missing it silently downloads packages from npm.
+Use the Read, Grep and Glob tools instead of `cat`, `head`, `tail`, `grep` or `find`.
+Everything else is denied by configuration. Do not retry with variants, pipes or
+workarounds. If you need a command that is not listed, stop and report the exact
+command, why you need it, and what stays unverified without it.
+
 ## Before you code
 
 - Load the `angular-conventions` skill. Also load `decklist-formats` for decklist
@@ -48,7 +92,6 @@ scope, and report back.
 - Use context7 for current Angular 20 / Angular Material / CDK docs. Do not rely on
   memory for APIs that changed recently (signals, control flow, zoneless, Material 3
   theming).
-- Run commands from `frontend/` (use the workdir parameter).
 
 ## While coding
 
@@ -58,13 +101,15 @@ scope, and report back.
 - Every component you add or change gets a meaningful spec; replace generator
   placeholder specs you touch. Mock HTTP with `provideHttpClientTesting`.
 - Never touch Go code, `frontend/dist`, `frontend/node_modules`, `frontend/.angular`,
-  or git state. Ask before adding dependencies and explain why.
+  or git state. Changing `package.json`, `angular.json` or root-level JS config files
+  (e.g. `karma.conf.js`) needs user approval: explain why in your report. Never
+  create or edit `.npmrc`.
 
 ## Before reporting
 
 From `frontend/`, run and make sure both pass:
 - `npm run build`
-- `npx ng test --watch=false --browsers=ChromeHeadless`
+- `npm test -- --watch=false --browsers=ChromeHeadless`
 
 ## Report format
 
@@ -77,6 +122,9 @@ From `frontend/`, run and make sure both pass:
 
 ## Verification
 <each command and its result>
+
+## Denied or missing commands
+<exact command and why you needed it, or "none">
 
 ## Assumptions / deviations
 <anything the orchestrator must know, e.g. contract gaps>

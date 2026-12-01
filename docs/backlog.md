@@ -46,3 +46,15 @@ Status: scaffold only.
 - `go.mod` marks chi/cors as indirect (`go mod tidy`).
 - Local `port-to-go` branch is stale; `main` lacks the web UI work.
 - No Go tests; Angular specs are generator defaults.
+- Agent config: `@playwright/mcp@latest` is unpinned (pin to a tested version).
+  Unverified whether opencode's shell scanner treats `>` redirects as separate
+  resources or strips `VAR=value` prefixes before matching. Config still uses V1
+  `permission` syntax (V2 is `permissions` arrays). `npm start` cannot be run by
+  agents (long-running), so e2e needs the human to start the dev servers.
+- Agent config, design limits (accepted): backend and tester can write `*_test.go`
+  and run `go test`, so they can always execute arbitrary code through a test; the
+  shell allowlist limits accidents, not a malicious agent. `gofmt -w` (backend) and
+  `ls` accept paths outside the repo. `CC_BASE_URL=*` is `ask` for any command
+  after the prefix, so read the full command before approving. Git denies for
+  outside paths (` /`, ` ~`, `../`, `$`) are pattern-based and best effort (e.g. a
+  symlink inside the repo pointing outside is not caught).

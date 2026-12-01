@@ -39,8 +39,14 @@ Backend (repo root):
 
 Frontend (`frontend/`):
 - Build: `npm run build`
-- Unit tests: `npx ng test --watch=false --browsers=ChromeHeadless`
-- Dev server: `npm start` (http://localhost:4200)
+- Unit tests: `npm test -- --watch=false --browsers=ChromeHeadless`
+- Dev server: `npm start` (http://localhost:4200; started by the human, not by agents)
+- Do not use `npx`: without `node_modules` it silently downloads packages from npm.
+
+Agents run only the shell commands listed in their agent definition
+(`.opencode/agents/*.md`); everything else is denied by `opencode.json` and the agent
+permissions. Use the Read, Grep and Glob tools instead of `cat`/`grep`/`find`. If a
+needed command is missing, report it instead of working around it.
 
 ## Conventions
 

@@ -77,5 +77,6 @@ code goes under `features/`. File naming follows the Angular 20 style already in
 - Prefer querying the DOM by role, text or `data-testid` over CSS internals of
   Material components; use Material component harnesses (`@angular/cdk/testing`)
   for Material interactions.
-- Run: `npx ng test --watch=false --browsers=ChromeHeadless` (from `frontend/`),
-  then `npm run build`.
+- Run: `npm test -- --watch=false --browsers=ChromeHeadless` (from `frontend/`),
+  then `npm run build`. Do not use `npx` (it downloads packages from npm when
+  `node_modules` is missing).
