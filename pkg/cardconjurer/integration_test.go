@@ -52,7 +52,10 @@ func TestIntegrationParallelDownloads(t *testing.T) {
 	}
 	cards := []common.CardInfo{
 		&decklist_parser.Card{Count: 1, Name: "Sol Ring", NameFront: "Sol Ring", Set: "c21", CollectorNumber: "263"},
-		&decklist_parser.Card{Count: 1, Name: "Sol Ring", NameFront: "Sol Ring", Set: "cmr", CollectorNumber: "472"},
+		// Printings are chosen for different illustrations: c21/263 (and cmr/472) share
+		// illustration_id 146aaae4-93f4-409a-be32-010e86d137da and would render
+		// identically; ltc/284 uses e49e23ac-910e-4d16-b3af-fb2bba6e99f0.
+		&decklist_parser.Card{Count: 1, Name: "Sol Ring", NameFront: "Sol Ring", Set: "ltc", CollectorNumber: "284"},
 	}
 
 	logger := zaptest.NewLogger(t).Sugar()
@@ -103,7 +106,7 @@ loop:
 		}
 	}
 
-	for _, name := range []string{"it_sol_ring_c21_263.png", "it_sol_ring_cmr_472.png"} {
+	for _, name := range []string{"it_sol_ring_c21_263.png", "it_sol_ring_ltc_284.png"} {
 		data, err := os.ReadFile(filepath.Join(outDir, name))
 		if err != nil {
 			t.Errorf("read %s: %v", name, err)
@@ -116,6 +119,8 @@ loop:
 			t.Errorf("%s: too small (%d bytes)", name, len(data))
 		}
 	}
+
+	assertDistinctPrintings(t, outDir, "it_sol_ring_c21_263.png", "it_sol_ring_ltc_284.png")
 
 	if partial, _ := filepath.Glob(filepath.Join(outDir, "*.partial-*")); len(partial) > 0 {
 		t.Errorf("partial files remain: %v", partial)

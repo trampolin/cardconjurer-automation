@@ -103,9 +103,6 @@ func (w *worker) loadCard(cardData common.CardInfo, browserCtx context.Context) 
 		return err
 	}
 
-	// Build card version string
-	cardVersion := cardData.GetFullName()
-
 	// Query all options in dropdown
 	var optionTexts []string
 	var optionValues []string
@@ -117,36 +114,47 @@ func (w *worker) loadCard(cardData common.CardInfo, browserCtx context.Context) 
 		return err
 	}
 
-	// Find matching option (also check for exact match after trim)
-	var valueToSelect string
-	for i, text := range optionTexts {
-		if text == cardVersion {
-			valueToSelect = optionValues[i]
-			break
-		}
+	if len(optionTexts) != len(optionValues) {
+		return fmt.Errorf("import dropdown changed while reading: %d texts, %d values", len(optionTexts), len(optionValues))
 	}
-	if valueToSelect == "" {
-		// Try whitespace-insensitive search
-		for i, text := range optionTexts {
-			if strings.TrimSpace(text) == strings.TrimSpace(cardVersion) {
-				valueToSelect = optionValues[i]
-				break
-			}
-		}
+	options := make([]importOption, len(optionTexts))
+	for i := range optionTexts {
+		options[i] = importOption{Text: optionTexts[i], Value: optionValues[i]}
 	}
 
-	if valueToSelect != "" {
-		// Select option and wait for dropdown to be ready again
-		if err := chromedp.Run(browserCtx,
-			chromedp.SetAttributeValue(fmt.Sprintf(`#import-index option[value="%s"]`, valueToSelect), "selected", "true"),
-			chromedp.SetValue(`#import-index`, valueToSelect),
-			chromedp.WaitReady(`#import-index`, chromedp.ByID),
-		); err != nil {
-			w.logger.Errorw("Error selecting card version in dropdown", "error", err)
+	set, collector := cardData.GetSet(), cardData.GetCollectorNumber()
+	value, ok := findPrintingOption(options, set, collector)
+	if !ok {
+		return fmt.Errorf("card %q: %w: %s #%s (available: %s)", cardData.GetNameFront(),
+			ErrPrintingNotFound, strings.ToUpper(set), collector, describePrintings(options, 5))
+	}
+
+	// Select the option and dispatch "change" so the page's inline
+	// onchange="changeCardIndex();" handler imports the chosen printing.
+	// The import is asynchronous (art and frame images, then a redraw), so wait for
+	// the canvas to redraw and settle before returning; otherwise the margin step
+	// could race it. If the requested option is already selected the canvas may not
+	// change, so the redraw is then not required (stability is still awaited).
+	setUpper := strings.ToUpper(set)
+	var current string
+	if err := chromedp.Run(browserCtx,
+		chromedp.Evaluate(`document.querySelector('#import-index')?.value ?? ''`, &current),
+	); err != nil {
+		return fmt.Errorf("read selected printing %s #%s: %w", setUpper, collector, err)
+	}
+	var selected bool
+	selectAction := chromedp.ActionFunc(func(ctx context.Context) error {
+		if err := chromedp.Evaluate(selectImportOptionJS(value), &selected).Do(ctx); err != nil {
 			return err
 		}
-	} else {
-		w.logger.Warnw("No matching card version found", "searched", cardVersion)
+		if !selected {
+			return fmt.Errorf("option value %q could not be selected", value)
+		}
+		return nil
+	})
+	if err := waitForCanvasChange(browserCtx, selectAction, requireImportChange(current, value), importCanvasTimeout); err != nil {
+		w.logger.Errorw("Error importing selected printing", "error", err)
+		return fmt.Errorf("select printing %s #%s: %w", setUpper, collector, err)
 	}
 
 	return nil

@@ -7,8 +7,6 @@ that state of the code and may drift. Severity: H = high, M = medium, L = low.
 
 | # | Sev | Issue | Where |
 |---|---|---|---|
-| 4 | H | If the requested set/collector number is not in the import dropdown, the default printing is rendered with only a warning. | `load_card.go:148` |
-| 6 | H | Margin wait reads the "before" canvas snapshot after the click, and embeds a multi-MB data URL into JS polled every 200 ms. No wait after artwork upload, so the download can happen before the art is drawn. | `visuals.go:40-77,114` |
 | 7 | H | Double-faced cards: only the front is rendered; `<backs>` and `<cardback>` are always empty. | `pkg/mpc`, `pkg/cardconjurer` |
 | 9 | M | MPC XML format unverified: root `<Order>` (MPC Autofill uses `<order>`), `<id>` is a name not a Drive ID/path, one entry per copy instead of slot lists, empty `<stock>`, order depends on worker completion, silent cap at 612. Verify against the `mpc-autofill` reference. | `pkg/mpc/*` |
 | 10 | M | `--base-url` is required but not validated; headless is hard-coded off. | `main.go:31`, `browser.go:32` |
@@ -21,6 +19,9 @@ that state of the code and may drift. Severity: H = high, M = medium, L = low.
 | 20 | M | Ctrl+C handling (#8 fix) is unit-tested with fake processors only. Not verified with real Chrome: that a graceful stop lets the in-flight card finish and a hard stop (second Ctrl+C) aborts chromedp, closes Chrome and removes the worker temp dir without hanging in `cancelAlloc`. Needs a manual run by the human (agents cannot send signals). | `main.go`, `pkg/cardconjurer/cardconjurer.go`, `workspace.go` |
 | 21 | L | `handleCard` swaps `w.logger` for a per-card logger and restores it in a defer (mutable shared field); pass a local logger instead. | `pkg/cardconjurer/worker.go` (`handleCard`) |
 | 22 | L | `main_test.go` one-signal test waits for `stops` in a busy loop without a deadline; a regression in `watchSignals` would hang until the `go test` timeout instead of failing after 5 s. | `main_test.go:56-79` |
+| 23 | L | The canvas stability check reads CardConjurer's art image as `window.art`. Today `art` is an implicit global (`creator-23.js:158`), so this works. If CardConjurer ever declares it with top-level `let`, the check silently falls back to canvas-only stability. Use `typeof art !== 'undefined' ? art : undefined` instead. | `pkg/cardconjurer/page_helpers.go` (`canvasStableScript`) |
+| 24 | L | Collector numbers are matched as exact strings (case-insensitive): `07` does not match `7` (pinned in `page_helpers_edge_test.go`). Printings from the `plst` (The List) set may show a different set code in the dropdown than the CSV uses, and are not handled. | `pkg/cardconjurer/page_helpers.go` (`findPrintingOption`) |
+| 25 | L | Each render step now waits for the canvas to stay unchanged for 750 ms after the import, the margin and the artwork. The live integration run went from about 29 s to about 41 s for 4 cards. Consider a page-state signal for frame images, or a shorter quiet period, if throughput matters. Frame and set-symbol images that load later than 750 ms after the art are still guarded only by the quiet period. | `pkg/cardconjurer/page_helpers.go` |
 
 ## Web UI
 
@@ -50,10 +51,13 @@ Status: scaffold only.
 - Local `port-to-go` branch is stale; `main` lacks the web UI work.
 - Go unit tests exist for `pkg/decklist_parser`, `pkg/mpc`, `pkg/common` (naming) and
   the pure parts of `pkg/cardconjurer` (workspace cleanup, download tracking, file
-  move); none for the chromedp steps, `pkg/api` or `main.go`. One opt-in live test,
-  `pkg/cardconjurer/integration_test.go` (2 workers, 2 Sol Ring printings), covers
-  rendering, per-worker downloads, naming and temp-dir cleanup; it does not cover
-  failed/cancelled downloads or which printing CardConjurer actually rendered (#4).
+  move, printing match, page JS helpers); none for the chromedp steps themselves,
+  `pkg/api` or `main.go`. The opt-in live tests in `pkg/cardconjurer/integration*_test.go`
+  (4 cards in total, at most 2 workers) cover rendering, per-worker downloads, naming,
+  temp-dir cleanup, distinct output for two printings with different illustrations,
+  failure on an unknown printing, and an artwork upload. They do not cover
+  failed/cancelled downloads. The artwork test only checks that a valid PNG is
+  produced, not that the custom art is visible.
 - Skill `decklist-formats` (lines 10-13) still describes the old parser ("No header
   expected; rows whose first column is not an integer are skipped"). Since #12 was
   fixed: optional header in the first row only, UTF-8 BOM stripped, later bad counts
@@ -68,6 +72,19 @@ Status: scaffold only.
   `browserSession.close()` runs `chromedp.Cancel` -> ctx cancel -> allocator cancel ->
   `os.RemoveAll` of the `os.MkdirTemp` dir. MPC `<id>` is `common.CardStem`
   (`name_set_collector`), `<name>` is `common.CardFileName`.
+  Since #4/#6 were fixed (2026-12-30), `cardconjurer-ui` should also say:
+  - The printing is chosen by parsing the trailing `(SET #num)` of the
+    `#import-index` option text. The code sets `.value` and dispatches a `change`
+    event, because the inline `onchange="changeCardIndex();"` handler does not fire
+    on a plain value set. A missing printing fails the card (`ErrPrintingNotFound`).
+  - Import, margin and artwork each wrap their action in `waitForCanvasChange`.
+    It takes an in-page 64x90 FNV-1a fingerprint of `#previewCanvas`, waits for the
+    fingerprint to change, then waits until it is stable for 750 ms and `art.complete`
+    is true.
+  - Two printings that share a Scryfall `illustration_id` render identically
+    (Seventh frame, set symbol removed).
+  The backend agent also reported that it could not read the `cardconjurer-ui` skill
+  file in fix round 2; check its path.
 - Agent config: `@playwright/mcp@latest` is unpinned (pin to a tested version).
   Unverified whether opencode's shell scanner treats `>` redirects as separate
   resources or strips `VAR=value` prefixes before matching. Config still uses V1

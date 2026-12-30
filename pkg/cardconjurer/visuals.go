@@ -9,6 +9,12 @@ import (
 	"time"
 )
 
+const (
+	marginCanvasTimeout  = 10 * time.Second
+	importCanvasTimeout  = 20 * time.Second
+	artworkCanvasTimeout = 20 * time.Second
+)
+
 func (w *worker) addMargin(browserCtx context.Context) error {
 	// Click on the frame tab and wait for the dropdown to be visible
 	w.logger.Info("Starting margin import")
@@ -36,44 +42,12 @@ func (w *worker) addMargin(browserCtx context.Context) error {
 		return err
 	}
 
-	w.logger.Info("Clicking 'addToFull' button")
-	if err := chromedp.Run(browserCtx,
-		chromedp.Click(`#addToFull`),
-	); err != nil {
-		return err
-	}
-
-	// After clicking 'addToFull': wait for the canvas element (#previewCanvas) to change.
-	// Since the canvas cannot be directly compared, you can observe e.g. the size, an attribute or a hash of the image content.
-	// Here: Read a DataURL snapshot before the click and wait until it changes.
-
-	w.logger.Info("Waiting for canvas to update after 'addToFull'")
-	var oldDataURL string
-	if err := chromedp.Run(browserCtx,
-		chromedp.Evaluate(`document.getElementById('previewCanvas')?.toDataURL()`, &oldDataURL),
-	); err != nil {
-		w.logger.Warnf("Could not read canvas DataURL: %v", err)
-		// not a fatal error, continue
-	}
-
-	if oldDataURL != "" {
-		ctx, cancel := context.WithTimeout(browserCtx, 10*time.Second)
-		defer cancel()
-		var newDataURL string
-		err := chromedp.Run(ctx,
-			chromedp.Poll(`(() => {
-				const c = document.getElementById('previewCanvas');
-				return c && c.toDataURL() !== "`+oldDataURL+`";
-			})()`, nil, chromedp.WithPollingInterval(200*time.Millisecond)),
-			chromedp.Evaluate(`document.getElementById('previewCanvas')?.toDataURL()`, &newDataURL),
-		)
-		if err != nil {
-			w.logger.Warnf("Timeout or error while waiting for canvas update: %v", err)
-		} else {
-			w.logger.Info("Canvas updated.")
-		}
-	} else {
-		w.logger.Info("No canvas DataURL found, cannot wait for update.")
+	// The snapshot is taken before the click; a timeout fails the card (see
+	// waitForCanvasChange). Each card is freshly imported first, so the canvas has
+	// no margin yet and the click must change it.
+	w.logger.Info("Clicking 'addToFull' and waiting for canvas update")
+	if err := waitForCanvasChange(browserCtx, chromedp.Click(`#addToFull`), true, marginCanvasTimeout); err != nil {
+		return fmt.Errorf("add margin: %w", err)
 	}
 
 	w.logger.Info("Margin import finished")
@@ -111,11 +85,8 @@ func (w *worker) replaceArtwork(card common.CardInfo, browserCtx context.Context
 
 	w.logger.Infof("Artwork file found: %s", filepath)
 	// Set the file path as value for the file input
-	if err := chromedp.Run(browserCtx,
-		chromedp.SetUploadFiles(inputSelector, []string{filepath}),
-	); err != nil {
-		w.logger.Warnf("Error setting artwork file: %v", err)
-		return err
+	if err := waitForCanvasChange(browserCtx, chromedp.SetUploadFiles(inputSelector, []string{filepath}), true, artworkCanvasTimeout); err != nil {
+		return fmt.Errorf("upload artwork %s: %w", filepath, err)
 	}
 	w.logger.Infof("Artwork file %s set successfully.", filepath)
 
