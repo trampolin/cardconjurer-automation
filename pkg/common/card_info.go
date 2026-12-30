@@ -5,8 +5,6 @@ type CardInfo interface {
 	GetCount() int
 	GetNameFront() string
 	GetNameBack() string
-	GetSanitizedNameFront() string
-	GetSanitizedNameBack() string
 	GetSet() string
 	GetCollectorNumber() string
 }

@@ -1,11 +1,16 @@
 package cardconjurer
 
 import (
+	"cardconjurer-automation/pkg/common"
 	"context"
+	"errors"
 	"fmt"
 	"github.com/chromedp/chromedp"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"time"
 )
 
@@ -54,40 +59,88 @@ func (w *worker) addMargin(browserCtx context.Context) error {
 	return nil
 }
 
-// artworkPath is the artwork file of a face in the input folder. An empty
-// folder yields "" (no artwork).
-func artworkPath(folder, faceName string) string {
+// findArtwork locates the artwork file of a face in the input folder.
+// "<faceName>.png" wins; otherwise the single .png file whose sanitized stem
+// equals the sanitized face name is used. It returns "" (and no error) when
+// there is no artwork, and an error when the sanitized match is ambiguous.
+// matchedSanitized reports whether the path came from the sanitized match.
+func findArtwork(folder, faceName string) (path string, matchedSanitized bool, err error) {
 	if folder == "" {
-		return ""
+		return "", false, nil
 	}
-	return filepath.Join(folder, faceName+".png")
+	exact := filepath.Join(folder, faceName+".png")
+	info, err := os.Stat(exact)
+	switch {
+	case err == nil && info.Mode().IsRegular():
+		return exact, false, nil
+	case err == nil, errors.Is(err, fs.ErrNotExist):
+		// A directory or a missing file: fall through to the sanitized match.
+	default:
+		return "", false, fmt.Errorf("stat artwork %s: %w", exact, err)
+	}
+
+	want := common.SanitizeName(faceName)
+	if want == "" {
+		return "", false, nil
+	}
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", false, nil
+		}
+		return "", false, fmt.Errorf("read artwork folder %s: %w", folder, err)
+	}
+	var matches []string
+	for _, e := range entries {
+		name := e.Name()
+		ext := filepath.Ext(name)
+		if !strings.EqualFold(ext, ".png") {
+			continue
+		}
+		if common.SanitizeName(strings.TrimSuffix(name, ext)) != want {
+			continue
+		}
+		// Only candidates are stat'ed; os.Stat follows symlinks and fails on broken ones.
+		if fi, err := os.Stat(filepath.Join(folder, name)); err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		matches = append(matches, name)
+	}
+	sort.Strings(matches)
+	switch len(matches) {
+	case 0:
+		return "", false, nil
+	case 1:
+		return filepath.Join(folder, matches[0]), true, nil
+	default:
+		return "", false, fmt.Errorf("ambiguous artwork for %q in %s: %s", faceName, folder, strings.Join(matches, ", "))
+	}
 }
 
 func (w *worker) replaceArtwork(f face, browserCtx context.Context) error {
-	// Click on the artwork tab and wait for the file input to be visible
 	w.logger.Info("Starting artwork import")
-	inputSelector := `input[type="file"][accept*=".png"][data-dropfunction="uploadArt"]`
-	err := w.openTab(
-		browserCtx,
-		"art",
-		inputSelector,
-	)
+	path, sanitized, err := findArtwork(w.config.InputArtworkFolder, f.Name)
 	if err != nil {
-		return err
+		return fmt.Errorf("find artwork: %w", err)
 	}
-
-	// Check if a matching PNG file exists in the artwork folder
-	path := artworkPath(w.config.InputArtworkFolder, f.Name)
 	if path == "" {
-		w.logger.Info("No artwork folder configured, keeping the official art")
+		if w.config.InputArtworkFolder == "" {
+			w.logger.Info("No artwork folder configured, keeping the official art")
+		} else {
+			w.logger.Infow("No artwork found, keeping the official art",
+				"face", f.Name,
+				"tried", filepath.Join(w.config.InputArtworkFolder, f.Name+".png"),
+				"sanitizedMatch", "none")
+		}
 		return nil
 	}
-	if _, err := os.Stat(path); err != nil {
-		if os.IsNotExist(err) {
-			w.logger.Infof("Artwork file not found: %s", path)
-			return nil
-		}
+	if sanitized {
+		w.logger.Infow("Artwork matched by sanitized name", "face", f.Name, "file", path)
+	}
 
+	// Click on the artwork tab and wait for the file input to be visible
+	inputSelector := `input[type="file"][accept*=".png"][data-dropfunction="uploadArt"]`
+	if err := w.openTab(browserCtx, "art", inputSelector); err != nil {
 		return err
 	}
 

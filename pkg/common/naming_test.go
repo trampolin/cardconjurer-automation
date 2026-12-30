@@ -4,14 +4,12 @@ import "testing"
 
 type fakeCard struct{ name, set, num string }
 
-func (f fakeCard) GetFullName() string           { return f.name }
-func (f fakeCard) GetCount() int                 { return 1 }
-func (f fakeCard) GetNameFront() string          { return f.name }
-func (f fakeCard) GetNameBack() string           { return "" }
-func (f fakeCard) GetSanitizedNameFront() string { return SanitizeName(f.name) }
-func (f fakeCard) GetSanitizedNameBack() string  { return "" }
-func (f fakeCard) GetSet() string                { return f.set }
-func (f fakeCard) GetCollectorNumber() string    { return f.num }
+func (f fakeCard) GetFullName() string        { return f.name }
+func (f fakeCard) GetCount() int              { return 1 }
+func (f fakeCard) GetNameFront() string       { return f.name }
+func (f fakeCard) GetNameBack() string        { return "" }
+func (f fakeCard) GetSet() string             { return f.set }
+func (f fakeCard) GetCollectorNumber() string { return f.num }
 
 func TestCardStemAndFileName(t *testing.T) {
 	tests := []struct {

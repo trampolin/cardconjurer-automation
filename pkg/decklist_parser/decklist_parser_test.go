@@ -71,7 +71,7 @@ func TestParse(t *testing.T) {
 			}
 			for i, w := range tt.want {
 				c := cards[i]
-				got := want{c.GetCount(), c.GetNameFront(), c.GetNameBack(), c.GetSet(), c.GetCollectorNumber(), c.GetSanitizedNameFront()}
+				got := want{c.GetCount(), c.GetNameFront(), c.GetNameBack(), c.GetSet(), c.GetCollectorNumber(), common.SanitizeName(c.GetNameFront())}
 				if got != w {
 					t.Errorf("card %d: got %+v, want %+v", i, got, w)
 				}
@@ -226,15 +226,10 @@ func TestCardMethods(t *testing.T) {
 	if got, want := c.GetFullName(), "Delver of Secrets // Insectile Aberration (ISD #51)"; got != want {
 		t.Errorf("GetFullName = %q, want %q", got, want)
 	}
-	if got := c.GetSanitizedNameFront(); got != "delver_of_secrets" {
+	if got := common.SanitizeName(c.GetNameFront()); got != "delver_of_secrets" {
 		t.Errorf("front = %q", got)
 	}
-	if got := c.GetSanitizedNameBack(); got != "insectile_aberration" {
+	if got := common.SanitizeName(c.GetNameBack()); got != "insectile_aberration" {
 		t.Errorf("back = %q", got)
-	}
-
-	single := &Card{Name: "Island", NameFront: "Island"}
-	if got := single.GetSanitizedNameBack(); got != "" {
-		t.Errorf("empty back = %q, want empty", got)
 	}
 }

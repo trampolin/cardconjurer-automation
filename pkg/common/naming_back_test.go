@@ -4,14 +4,12 @@ import "testing"
 
 type dfcCard struct{ front, back, set, num string }
 
-func (f dfcCard) GetFullName() string           { return f.front + " // " + f.back }
-func (f dfcCard) GetCount() int                 { return 1 }
-func (f dfcCard) GetNameFront() string          { return f.front }
-func (f dfcCard) GetNameBack() string           { return f.back }
-func (f dfcCard) GetSanitizedNameFront() string { return SanitizeName(f.front) }
-func (f dfcCard) GetSanitizedNameBack() string  { return SanitizeName(f.back) }
-func (f dfcCard) GetSet() string                { return f.set }
-func (f dfcCard) GetCollectorNumber() string    { return f.num }
+func (f dfcCard) GetFullName() string        { return f.front + " // " + f.back }
+func (f dfcCard) GetCount() int              { return 1 }
+func (f dfcCard) GetNameFront() string       { return f.front }
+func (f dfcCard) GetNameBack() string        { return f.back }
+func (f dfcCard) GetSet() string             { return f.set }
+func (f dfcCard) GetCollectorNumber() string { return f.num }
 
 func TestCardStemBack(t *testing.T) {
 	tests := []struct {

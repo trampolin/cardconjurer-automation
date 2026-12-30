@@ -156,15 +156,6 @@ func TestPlanCardBothFilesExistNeedsNoImport(t *testing.T) {
 	}
 }
 
-func TestArtworkPath(t *testing.T) {
-	if got := artworkPath("", "Island"); got != "" {
-		t.Errorf("empty folder: %q", got)
-	}
-	if got, want := artworkPath("art", "Insectile Aberration"), filepath.Join("art", "Insectile Aberration.png"); got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
-}
-
 func TestImportSearchName(t *testing.T) {
 	tests := []struct{ front, back, want string }{
 		{"Lightning Bolt", "", "Lightning Bolt"},

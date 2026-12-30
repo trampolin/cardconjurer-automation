@@ -14,16 +14,8 @@ import (
 func (w *worker) importCard(cardData common.CardInfo, f face, browserCtx context.Context) (string, error) {
 	w.logger.Infow("Starting import", "face", f.label())
 
-	err := w.openTab(browserCtx, "import", "#import-name")
+	err := w.openTab(browserCtx, "import", "#import-name", "#autoFrame")
 	if err != nil {
-		return "", fmt.Errorf("open import tab: %w", err)
-	}
-
-	// Click import tab and wait for dropdown to be visible
-	if err := chromedp.Run(browserCtx,
-		chromedp.Click(`h3.selectable.readable-background[onclick*="toggleCreatorTabs"][onclick*="import"]`),
-		chromedp.WaitVisible(`#autoFrame`, chromedp.ByID),
-	); err != nil {
 		return "", fmt.Errorf("open import tab: %w", err)
 	}
 

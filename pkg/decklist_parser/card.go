@@ -3,8 +3,6 @@ package decklist_parser
 import (
 	"fmt"
 	"strings"
-
-	"cardconjurer-automation/pkg/common"
 )
 
 type Card struct {
@@ -22,21 +20,6 @@ func (c *Card) String() string {
 
 func (c *Card) GetFullName() string {
 	return fmt.Sprintf("%s (%s #%s)", c.Name, strings.ToUpper(c.Set), c.CollectorNumber)
-}
-
-func (c *Card) getSanitizedName(name string) string {
-	return common.SanitizeName(name)
-}
-
-func (c *Card) GetSanitizedNameFront() string {
-	return c.getSanitizedName(c.NameFront)
-}
-
-func (c *Card) GetSanitizedNameBack() string {
-	if c.NameBack == "" {
-		return ""
-	}
-	return c.getSanitizedName(c.NameBack)
 }
 
 func (c *Card) GetCount() int {

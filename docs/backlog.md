@@ -7,10 +7,8 @@ that state of the code and may drift. Severity: H = high, M = medium, L = low.
 
 | # | Sev | Issue | Where |
 |---|---|---|---|
-| 11 | L | Import tab is clicked twice; empty `InputArtworkFolder` check is a no-op; artwork looked up by raw front name while outputs use the sanitized name; `’`->`'` replacement is dead code. | `load_card.go:15,22`, `visuals.go:84,101`, `card.go:31` |
 | 14 | L | Names with more than two faces (`A // B // C`, e.g. Unhinged's "Who // What // When // Where // Why") keep only the first two; later faces are dropped silently (pinned in `TestParseEdgeCases`). | `decklist_parser.go` (`strings.Split` on `" // "`) |
 | 17 | L | Project name is used unsanitized in output file names (`<project>_<stem>.png`); a project name with `/` or non-ASCII characters breaks or leaks into the path. | `pkg/common/naming.go` (`CardFileName`) |
-| 18 | L | `CardInfo.GetSanitizedNameFront/Back` are unused outside tests since naming moved to `pkg/common/naming.go`. | `pkg/common/card_info.go` |
 | 19 | L | `CardStem` skips empty parts, so a row with an empty set code can collide with another card (`"A B C","","1"` and `"A B","C","1"` both give `a_b_c_1`); an all-empty card gives `<project>_.png` (pinned in `TestCardStemEmptyEverything`). Reject empty set/collector in the parser or use a placeholder. | `pkg/common/naming.go` (`CardStem`), `pkg/decklist_parser` |
 | 20 | M | Ctrl+C handling (#8 fix) is unit-tested with fake processors only. Not verified with real Chrome: that a graceful stop lets the in-flight card finish and a hard stop (second Ctrl+C) aborts chromedp, closes Chrome and removes the worker temp dir without hanging in `cancelAlloc`. Needs a manual run by the human (agents cannot send signals). | `main.go`, `pkg/cardconjurer/cardconjurer.go`, `workspace.go` |
 | 21 | L | `handleCard` swaps `w.logger` for a per-card logger and restores it in a defer (mutable shared field); pass a local logger instead. | `pkg/cardconjurer/worker.go` (`handleCard`) |
@@ -108,6 +106,14 @@ Status: scaffold only.
   defaults to `https://cardconjurer.app/`; `--headless` (default off) sets
   `Config.Headless`, which overrides chromedp's default headless flag and adds
   `WindowSize(1920, 1080)` in headless mode only.
+  Since #11 was fixed (2026-12-30), `cardconjurer-ui` should also say: the import
+  tab is opened once (`openTab("import", "#import-name", "#autoFrame")`). Artwork
+  is resolved by `findArtwork` before the `art` tab is opened (faces without
+  artwork skip the tab): `<artworks>/<face name>.png` wins, otherwise the single
+  `.png` (any case) whose `SanitizeName(stem)` equals `SanitizeName(face name)`
+  (e.g. `sol_ring.png`, `Urza’s Tower.png`); several sanitized matches fail the
+  card; non-Latin names need the exact file. Skill line 54 ("`<front name>.png`")
+  is outdated.
 - Agent config: `@playwright/mcp@latest` is unpinned (pin to a tested version).
   Unverified whether opencode's shell scanner treats `>` redirects as separate
   resources or strips `VAR=value` prefixes before matching. Config still uses V1
