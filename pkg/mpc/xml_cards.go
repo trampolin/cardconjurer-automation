@@ -2,7 +2,6 @@ package mpc
 
 import (
 	"cardconjurer-automation/pkg/common"
-	"fmt"
 	"strconv"
 )
 
@@ -15,9 +14,9 @@ func (xc *XmlCards) AddCard(card common.CardInfo) {
 
 	for i := 0; i < card.GetCount(); i++ {
 		xc.Cards = append(xc.Cards, XmlCard{
-			ID:    card.GetSanitizedNameFront(),
+			ID:    common.CardStem(card),
 			Slots: strconv.Itoa(len(xc.Cards)),
-			Name:  fmt.Sprintf("%s_%s.png", xc.projectName, card.GetSanitizedNameFront()),
+			Name:  common.CardFileName(xc.projectName, card),
 			Query: card.GetNameFront(),
 		})
 	}

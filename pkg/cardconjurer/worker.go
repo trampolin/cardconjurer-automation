@@ -3,24 +3,22 @@ package cardconjurer
 import (
 	"cardconjurer-automation/pkg/common"
 	"context"
-	"fmt"
 	"go.uber.org/zap"
 	"time"
 )
 
 type worker struct {
-	workerID    int
-	config      *Config
-	tempDirName string
-	logger      *zap.SugaredLogger
+	workerID int
+	config   *Config
+	session  *browserSession
+	logger   *zap.SugaredLogger
 }
 
 func newWorker(workerID int, logger *zap.SugaredLogger, config *Config) *worker {
 	return &worker{
-		workerID:    workerID,
-		config:      config,
-		tempDirName: fmt.Sprintf("%s_%d", config.ProjectName, workerID),
-		logger:      logger.With("worker_id", workerID),
+		workerID: workerID,
+		config:   config,
+		logger:   logger.With("worker_id", workerID),
 	}
 }
 
@@ -32,7 +30,7 @@ func (w *worker) startWorker(ctx context.Context, cardsChan <-chan common.CardIn
 	}
 
 	defer func() {
-		w.closeBrowser(browserCtx)
+		w.closeBrowser()
 		w.logger.Info("Browser closed")
 	}()
 

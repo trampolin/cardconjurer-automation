@@ -1,0 +1,30 @@
+<Order>
+  <details>
+    <quantity>3</quantity>
+    <bracket>18</bracket>
+    <stock></stock>
+    <foil>false</foil>
+  </details>
+  <fronts>
+    <card>
+      <id>island_lea_1</id>
+      <slots>0</slots>
+      <name>proj_island_lea_1.png</name>
+      <query>Island</query>
+    </card>
+    <card>
+      <id>island_lea_1</id>
+      <slots>1</slots>
+      <name>proj_island_lea_1.png</name>
+      <query>Island</query>
+    </card>
+    <card>
+      <id>urzas_tower_atq_1</id>
+      <slots>2</slots>
+      <name>proj_urzas_tower_atq_1.png</name>
+      <query>Urza&#39;s Tower</query>
+    </card>
+  </fronts>
+  <backs></backs>
+  <cardback></cardback>
+</Order>

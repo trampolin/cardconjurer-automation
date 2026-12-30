@@ -3,6 +3,8 @@ package decklist_parser
 import (
 	"fmt"
 	"strings"
+
+	"cardconjurer-automation/pkg/common"
 )
 
 type Card struct {
@@ -23,20 +25,7 @@ func (c *Card) GetFullName() string {
 }
 
 func (c *Card) getSanitizedName(name string) string {
-	// Everything in lowercase
-	name = strings.ToLower(name)
-	// Replace spaces with underscores
-	name = strings.ReplaceAll(name, " ", "_")
-	// Replace typographic apostrophe with straight apostrophe
-	name = strings.ReplaceAll(name, "’", "'")
-	// Remove all characters except letters, numbers, or underscores
-	var sanitized strings.Builder
-	for _, r := range name {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' {
-			sanitized.WriteRune(r)
-		}
-	}
-	return sanitized.String()
+	return common.SanitizeName(name)
 }
 
 func (c *Card) GetSanitizedNameFront() string {

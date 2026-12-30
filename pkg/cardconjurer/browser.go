@@ -3,72 +3,67 @@ package cardconjurer
 import (
 	"context"
 	"fmt"
-	"github.com/chromedp/chromedp"
-	"os"
 	"time"
+
+	"github.com/chromedp/cdproto/browser"
+	"github.com/chromedp/chromedp"
 )
 
 func (w *worker) openBrowser(parentCtx context.Context) (context.Context, error) {
 	w.logger.Info("Starting new browser session")
-	w.logger.Infof("Creating temp directory for worker %d: %s", w.workerID, w.tempDirName)
-	dir, err := os.MkdirTemp("", w.tempDirName)
+	ws, err := newWorkspace(w.workerID)
 	if err != nil {
-		w.logger.Errorf("Error creating temp directory: %v", err)
 		return nil, err
 	}
-	// os.RemoveAll(dir) should be handled by the caller
-
-	// Explicitly set the download folder to the desired OutputCardsFolder
-	downloadDir := w.config.OutputCardsFolder
-	if downloadDir == "" {
-		downloadDir = dir // fallback
-	}
-
-	w.logger.Infof("Download directory: %s", downloadDir)
+	w.logger.Infof("Worker temp directory: %s (downloads: %s)", ws.root, ws.downloadDir)
 
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
 		chromedp.DisableGPU,
-		chromedp.UserDataDir(dir),
+		chromedp.UserDataDir(ws.profileDir),
 		chromedp.Flag("headless", false),
-		chromedp.Flag("download.default_directory", downloadDir),
-		chromedp.Flag("download.prompt_for_download", false),
 	)
 
-	allocCtx, cancel := chromedp.NewExecAllocator(parentCtx, opts...)
-	// cancel should be handled by the caller
-
-	taskCtx, cancel2 := chromedp.NewContext(allocCtx, chromedp.WithLogf(w.logger.Infof))
-	// cancel2 should be handled by the caller
+	allocCtx, cancelAlloc := chromedp.NewExecAllocator(parentCtx, opts...)
+	taskCtx, cancelCtx := chromedp.NewContext(allocCtx, chromedp.WithLogf(w.logger.Infof))
+	session := &browserSession{
+		cancelCtx:    cancelCtx,
+		cancelAlloc:  cancelAlloc,
+		ws:           ws,
+		closeBrowser: func() error { return chromedp.Cancel(taskCtx) },
+	}
 
 	w.logger.Infof("Opening browser at %s and sleeping for two seconds", w.config.BaseUrl)
 	if err := chromedp.Run(taskCtx,
+		// Per-worker download directory; files are named by GUID.
+		browser.SetDownloadBehavior(browser.SetDownloadBehaviorBehaviorAllowAndName).
+			WithDownloadPath(ws.downloadDir).
+			WithEventsEnabled(true),
 		chromedp.Navigate(w.config.BaseUrl),
 		// Wait until the document is fully loaded
 		chromedp.WaitReady("body"),
 		chromedp.Sleep(2*time.Second),
 	); err != nil {
-		cancel2()
-		cancel()
-		return nil, err
+		if cerr := session.close(); cerr != nil {
+			w.logger.Errorw("Error cleaning up failed browser session", "error", cerr)
+		}
+		return nil, fmt.Errorf("open browser: %w", err)
 	}
 
+	w.session = session
 	return taskCtx, nil
 }
 
-func (w *worker) closeBrowser(browserCtx context.Context) {
+func (w *worker) closeBrowser() {
 	w.logger.Info("Closing browser session")
-	if err := chromedp.Cancel(browserCtx); err != nil {
-		w.logger.Errorf("Error closing browser: %v", err)
+	if w.session == nil {
+		return
 	}
-	w.logger.Info("Browser closed")
-	// Delete temp directory
-	if w.tempDirName != "" {
-		if err := os.RemoveAll(w.tempDirName); err != nil {
-			w.logger.Errorf("Error deleting temp directory %s: %v", w.tempDirName, err)
-		} else {
-			w.logger.Infof("Temp directory deleted: %s", w.tempDirName)
-		}
+	if err := w.session.close(); err != nil {
+		w.logger.Errorw("Error closing browser session", "error", err)
+	} else {
+		w.logger.Infof("Browser closed, temp directory deleted: %s", w.session.ws.root)
 	}
+	w.session = nil
 }
 
 // openTab opens a tab by its name (e.g. "import", "frame").
