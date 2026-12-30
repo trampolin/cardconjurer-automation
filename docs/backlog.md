@@ -18,7 +18,6 @@ that state of the code and may drift. Severity: H = high, M = medium, L = low.
 | 13 | L | `mpc := mpc.New(...)` shadows the package; `mpc.Run` error ignored. | `main.go:132-136` |
 | 14 | L | Names with more than two faces (`A // B // C`, e.g. Unhinged's "Who // What // When // Where // Why") keep only the first two; later faces are dropped silently (pinned in `TestParseEdgeCases`). | `decklist_parser.go` (`strings.Split` on `" // "`) |
 | 15 | L | `pkg/mpc` cleanups: German comment (`xml_order.go:8`); `GetXml` error logged and swallowed (`mpc.go:44-48`); XML path built with `fmt.Sprintf` instead of `filepath.Join` (`mpc.go:51`); `ctx` is the second parameter of `Run` (`mpc.go:28`). | `pkg/mpc` |
-| 16 | M | Per-worker CDP downloads (`Browser.setDownloadBehavior` + `downloadWillBegin`/`downloadProgress` events, fix for former #2) are unit-tested only; not yet verified against real Chrome and cardconjurer.app. Needs one opt-in integration run (1 worker, 1-3 cards). | `pkg/cardconjurer/browser.go`, `download.go`, `download_wait.go` |
 | 17 | L | Project name is used unsanitized in output file names (`<project>_<stem>.png`); a project name with `/` or non-ASCII characters breaks or leaks into the path. | `pkg/common/naming.go` (`CardFileName`) |
 | 18 | L | `CardInfo.GetSanitizedNameFront/Back` are unused outside tests since naming moved to `pkg/common/naming.go`; cards skipped by `--skip-existing` are not logged as skipped. | `pkg/common/card_info.go`, `pkg/cardconjurer/worker.go` |
 | 19 | L | `CardStem` skips empty parts, so a row with an empty set code can collide with another card (`"A B C","","1"` and `"A B","C","1"` both give `a_b_c_1`); an all-empty card gives `<project>_.png` (pinned in `TestCardStemEmptyEverything`). Reject empty set/collector in the parser or use a placeholder. | `pkg/common/naming.go` (`CardStem`), `pkg/decklist_parser` |
@@ -51,7 +50,10 @@ Status: scaffold only.
 - Local `port-to-go` branch is stale; `main` lacks the web UI work.
 - Go unit tests exist for `pkg/decklist_parser`, `pkg/mpc`, `pkg/common` (naming) and
   the pure parts of `pkg/cardconjurer` (workspace cleanup, download tracking, file
-  move); none for the chromedp steps, `pkg/api` or `main.go`.
+  move); none for the chromedp steps, `pkg/api` or `main.go`. One opt-in live test,
+  `pkg/cardconjurer/integration_test.go` (2 workers, 2 Sol Ring printings), covers
+  rendering, per-worker downloads, naming and temp-dir cleanup; it does not cover
+  failed/cancelled downloads or which printing CardConjurer actually rendered (#4).
 - Skill `decklist-formats` (lines 10-13) still describes the old parser ("No header
   expected; rows whose first column is not an integer are skipped"). Since #12 was
   fixed: optional header in the first row only, UTF-8 BOM stripped, later bad counts
