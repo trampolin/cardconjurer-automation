@@ -15,12 +15,21 @@ import (
 // Result is the per-card outcome sent on the output channel.
 type Result = report.Result
 
+// Outcome is what a processor reports for one card that did not fail.
+type Outcome struct {
+	// Status is StatusRendered or StatusSkipped.
+	Status report.Status
+	// HasBack is true if the card is physically double-faced and its back
+	// image exists.
+	HasBack bool
+}
+
 // cardProcessor renders cards for one worker. The production implementation
 // owns a Chrome instance; tests use fakes.
 type cardProcessor interface {
-	// Process handles one card and returns StatusRendered or StatusSkipped,
-	// or an error.
-	Process(ctx context.Context, card common.CardInfo) (report.Status, error)
+	// Process handles one card and returns an Outcome with StatusRendered or
+	// StatusSkipped, or an error.
+	Process(ctx context.Context, card common.CardInfo) (Outcome, error)
 	// Close releases the browser and temp directories.
 	Close()
 }
@@ -188,7 +197,7 @@ func (cc *CardConjurer) runWorker(ctx context.Context, id int, cardsChan <-chan 
 				cc.outputChan <- Result{Card: card, Status: report.StatusNotProcessed}
 				continue
 			}
-			status, err := proc.Process(ctx, card)
+			out, err := proc.Process(ctx, card)
 			switch {
 			case err != nil && ctx.Err() != nil:
 				// Aborted by a hard stop: not a card problem.
@@ -196,7 +205,7 @@ func (cc *CardConjurer) runWorker(ctx context.Context, id int, cardsChan <-chan 
 			case err != nil:
 				cc.outputChan <- Result{Card: card, Status: report.StatusFailed, Err: err}
 			default:
-				cc.outputChan <- Result{Card: card, Status: status}
+				cc.outputChan <- Result{Card: card, Status: out.Status, HasBack: out.HasBack}
 			}
 		}
 	}

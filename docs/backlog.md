@@ -7,12 +7,9 @@ that state of the code and may drift. Severity: H = high, M = medium, L = low.
 
 | # | Sev | Issue | Where |
 |---|---|---|---|
-| 7 | H | Double-faced cards: only the front is rendered; `<backs>` and `<cardback>` are always empty. | `pkg/mpc`, `pkg/cardconjurer` |
-| 9 | M | MPC XML format unverified: root `<Order>` (MPC Autofill uses `<order>`), `<id>` is a name not a Drive ID/path, one entry per copy instead of slot lists, empty `<stock>`, order depends on worker completion, silent cap at 612. Verify against the `mpc-autofill` reference. | `pkg/mpc/*` |
 | 10 | M | `--base-url` is required but not validated; headless is hard-coded off. | `main.go:31`, `browser.go:32` |
 | 11 | L | Import tab is clicked twice; empty `InputArtworkFolder` check is a no-op; artwork looked up by raw front name while outputs use the sanitized name; `’`->`'` replacement is dead code. | `load_card.go:15,22`, `visuals.go:84,101`, `card.go:31` |
 | 14 | L | Names with more than two faces (`A // B // C`, e.g. Unhinged's "Who // What // When // Where // Why") keep only the first two; later faces are dropped silently (pinned in `TestParseEdgeCases`). | `decklist_parser.go` (`strings.Split` on `" // "`) |
-| 15 | L | `pkg/mpc` cleanup: German comment (`xml_order.go:8`). | `pkg/mpc` |
 | 17 | L | Project name is used unsanitized in output file names (`<project>_<stem>.png`); a project name with `/` or non-ASCII characters breaks or leaks into the path. | `pkg/common/naming.go` (`CardFileName`) |
 | 18 | L | `CardInfo.GetSanitizedNameFront/Back` are unused outside tests since naming moved to `pkg/common/naming.go`. | `pkg/common/card_info.go` |
 | 19 | L | `CardStem` skips empty parts, so a row with an empty set code can collide with another card (`"A B C","","1"` and `"A B","C","1"` both give `a_b_c_1`); an all-empty card gives `<project>_.png` (pinned in `TestCardStemEmptyEverything`). Reject empty set/collector in the parser or use a placeholder. | `pkg/common/naming.go` (`CardStem`), `pkg/decklist_parser` |
@@ -22,6 +19,12 @@ that state of the code and may drift. Severity: H = high, M = medium, L = low.
 | 23 | L | The canvas stability check reads CardConjurer's art image as `window.art`. Today `art` is an implicit global (`creator-23.js:158`), so this works. If CardConjurer ever declares it with top-level `let`, the check silently falls back to canvas-only stability. Use `typeof art !== 'undefined' ? art : undefined` instead. | `pkg/cardconjurer/page_helpers.go` (`canvasStableScript`) |
 | 24 | L | Collector numbers are matched as exact strings (case-insensitive): `07` does not match `7` (pinned in `page_helpers_edge_test.go`). Printings from the `plst` (The List) set may show a different set code in the dropdown than the CSV uses, and are not handled. | `pkg/cardconjurer/page_helpers.go` (`findPrintingOption`) |
 | 25 | L | Each render step now waits for the canvas to stay unchanged for 750 ms after the import, the margin and the artwork. The live integration run went from about 29 s to about 41 s for 4 cards. Consider a page-state signal for frame images, or a shorter quiet period, if throughput matters. Frame and set-symbol images that load later than 750 ms after the art are still guarded only by the quiet period. | `pkg/cardconjurer/page_helpers.go` |
+| 26 | M | CardConjurer's import searches Scryfall with `q=name=<input>` (substring match, `unique=prints`, `order=released`) and keeps only the first result page (175 cards). A single-faced card whose name is part of many other names (e.g. `Island`, `Fire`) can miss older printings and fail with `ErrPrintingNotFound`. Cards with `NameBack` search `"<front> // <back>"` since #7 and are not affected. Possible fix: search with an exact-name query (e.g. `!"<name>"`) if CardConjurer passes it through, or pick the printing from Scryfall directly. | `pkg/cardconjurer/load_card.go`, `page_helpers.go` (`importSearchName`) |
+| 27 | L | `--skip-existing`: when both face files of a " // " card already exist, the back is trusted from disk (`HasBack=true`, Info log) without checking the layout. A stray back PNG for a split/adventure card would be put in `<backs>`. | `pkg/cardconjurer/faces.go` (`planCard`), `worker.go` |
+| 28 | L | MPC golden files contain `/abs/cards/...` built with `filepath.Join`; the tests would fail on Windows. | `pkg/mpc/testdata`, `xml_order_test.go` |
+| 29 | L | `--skip-existing` re-imports every split/adventure/flip " // " card on each run to learn again that it has no back (no back file ever exists). One extra page import per such card per run. Could be cached (e.g. a marker file). | `pkg/cardconjurer/faces.go` (`planCard`) |
+| 30 | L | Cards with `NameBack` search the exact `"<front> // <back>"`. If the decklist's back name differs from Scryfall's (typo, flavor name), the import finds nothing and the card fails, where a front-only search would have found it. Consider a front-only fallback search when no printing matches. | `pkg/cardconjurer/page_helpers.go` (`importSearchName`), `load_card.go` |
+| 31 | L | Back-face pre-check: if the layout of the first printing option is unreadable, `loadCard` falls through to `selectFaceOption`, which for a one-option split/adventure card fails with a generic "cannot choose" error; return an explicit "layout unreadable" error instead. Also, comments on `errNotDoubleFaced` still say "returned by renderFace" (now from `loadCard`/`renderFaceInBrowser`). The pre-check itself was not run live (added after the last live run). | `pkg/cardconjurer/load_card.go:119-127`, `worker.go:150-165` |
 
 ## Web UI
 
@@ -44,7 +47,7 @@ Status: scaffold only.
 
 ## Housekeeping
 
-- No root README (CSV format, flags, base URL undocumented).
+- No root README (CSV format, flags incl. `--cardback`, base URL undocumented).
 - `requirements.txt` is a leftover from the deleted Python version; `.gitignore` is the
   Python template.
 - `go.mod` marks chi/cors as indirect (`go mod tidy`).
@@ -53,9 +56,10 @@ Status: scaffold only.
   the pure parts of `pkg/cardconjurer` (workspace cleanup, download tracking, file
   move, printing match, page JS helpers); none for the chromedp steps themselves,
   `pkg/api` or `main.go`. The opt-in live tests in `pkg/cardconjurer/integration*_test.go`
-  (4 cards in total, at most 2 workers) cover rendering, per-worker downloads, naming,
+  (6 cards in total, at most 2 workers) cover rendering, per-worker downloads, naming,
   temp-dir cleanup, distinct output for two printings with different illustrations,
-  failure on an unknown printing, and an artwork upload. They do not cover
+  failure on an unknown printing, an artwork upload, and a double-faced card plus a
+  split card (`integration_dfc_test.go`). They do not cover
   failed/cancelled downloads. The artwork test only checks that a valid PNG is
   produced, not that the custom art is visible.
 - Skill `decklist-formats` (lines 10-13) still describes the old parser ("No header
@@ -85,6 +89,20 @@ Status: scaffold only.
     (Seventh frame, set symbol removed).
   The backend agent also reported that it could not read the `cardconjurer-ui` skill
   file in fix round 2; check its path.
+  Since #7/#9 were fixed (2026-12-30), both skills are further outdated:
+  - `mpc-autofill-xml`: the "Implications" section is now implemented. Root `<order>`,
+    one `<card>` per distinct image with slot lists in decklist order, `<id>` =
+    absolute PNG path plus `<sourceType>Local File</sourceType>`, stock
+    `(S30) Standard Smooth`, quantity > 612 keeps the real quantity with bracket
+    612 and a warning, DFC backs in `<backs>` with the front's slots, optional
+    `<cardback>` from `--cardback`.
+  - `cardconjurer-ui`: CardConjurer lists one `#import-index` option per face (same
+    `(SET #num)`), and `scryfallCard[index].layout` holds the Scryfall layout. Cards
+    with `NameBack` search `"<front> // <back>"`; the face is picked by name
+    (`selectFaceOption`). Backs are rendered only for `transform`, `modal_dfc`,
+    `double_faced_token`, `reversible_card`, `battle`, into
+    `<project>_<back>_<set>_<collector>.png`, with artwork `<artworks>/<back name>.png`.
+    Skip-existing works per face.
 - Agent config: `@playwright/mcp@latest` is unpinned (pin to a tested version).
   Unverified whether opencode's shell scanner treats `>` redirects as separate
   resources or strips `VAR=value` prefixes before matching. Config still uses V1

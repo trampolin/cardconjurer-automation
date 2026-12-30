@@ -29,12 +29,14 @@ func makeCards(n int) []common.CardInfo {
 // fakeProc runs fn for each card; closed counts Close calls.
 type fakeProc struct {
 	fn     func(ctx context.Context, card common.CardInfo) (report.Status, error)
+	back   func(card common.CardInfo) bool // reports HasBack; nil means false
 	closed *int32
 	mu     *sync.Mutex
 }
 
-func (p *fakeProc) Process(ctx context.Context, card common.CardInfo) (report.Status, error) {
-	return p.fn(ctx, card)
+func (p *fakeProc) Process(ctx context.Context, card common.CardInfo) (Outcome, error) {
+	st, err := p.fn(ctx, card)
+	return Outcome{Status: st, HasBack: p.back != nil && p.back(card)}, err
 }
 
 func (p *fakeProc) Close() {
@@ -262,6 +264,22 @@ func TestRunHardCancel(t *testing.T) {
 	}
 	if h.closed != 2 {
 		t.Errorf("closed processors = %d, want 2", h.closed)
+	}
+}
+
+// HasBack reported by the processor reaches the Result.
+func TestRunPropagatesHasBack(t *testing.T) {
+	cards := makeCards(2)
+	cc, _ := New(&Config{Workers: 1}, zap.NewNop().Sugar(), cards)
+	var mu sync.Mutex
+	var n int32
+	cc.newProcessor = func(ctx context.Context, id int) (cardProcessor, error) {
+		return &fakeProc{fn: okFn, closed: &n, mu: &mu,
+			back: func(c common.CardInfo) bool { return c.GetCollectorNumber() == "1" }}, nil
+	}
+	got := byName((&harness{cc: cc}).runAndCollect(t, context.Background(), nil))
+	if got[cards[0].GetFullName()].HasBack || !got[cards[1].GetFullName()].HasBack {
+		t.Errorf("HasBack not propagated: %+v", got)
 	}
 }
 

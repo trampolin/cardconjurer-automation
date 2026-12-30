@@ -1,12 +1,13 @@
 package cardconjurer
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
 )
 
-func TestFindPrintingOption(t *testing.T) {
+func TestSelectFaceOptionPrintingMatch(t *testing.T) {
 	opts := []importOption{
 		{"Lightning Bolt (M10 #146)", "0"},
 		{"Lightning Bolt (2XM #117)", "1"},
@@ -32,7 +33,11 @@ func TestFindPrintingOption(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, ok := findPrintingOption(tc.opts, tc.set, tc.num)
+			got, err := selectFaceOption(tc.opts, tc.set, tc.num, "", false)
+			ok := err == nil
+			if ok == false && !errors.Is(err, ErrPrintingNotFound) {
+				t.Fatalf("unexpected error type: %v", err)
+			}
 			if got != tc.want || ok != tc.ok {
 				t.Fatalf("got (%q,%v), want (%q,%v)", got, ok, tc.want, tc.ok)
 			}

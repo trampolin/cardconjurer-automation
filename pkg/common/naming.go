@@ -97,8 +97,13 @@ func SanitizeToken(s string) string {
 // underscores. A name in a non-Latin script sanitizes to empty, and the stem
 // then falls back to "<set>_<collector>".
 func CardStem(c CardInfo) string {
+	return faceStem(c.GetNameFront(), c)
+}
+
+// faceStem joins the sanitized face name with the printing, skipping empty parts.
+func faceStem(faceName string, c CardInfo) string {
 	parts := make([]string, 0, 3)
-	for _, p := range []string{SanitizeName(c.GetNameFront()), SanitizeToken(c.GetSet()), SanitizeToken(c.GetCollectorNumber())} {
+	for _, p := range []string{SanitizeName(faceName), SanitizeToken(c.GetSet()), SanitizeToken(c.GetCollectorNumber())} {
 		if p != "" {
 			parts = append(parts, p)
 		}
@@ -106,8 +111,43 @@ func CardStem(c CardInfo) string {
 	return strings.Join(parts, "_")
 }
 
+// CardStemBack is the stem of the back face image: the same rules as CardStem
+// applied to the back face name. If it would equal the front stem (identical or
+// non-Latin face names), "_back" is appended so the two files never collide.
+func CardStemBack(c CardInfo) string {
+	stem := faceStem(c.GetNameBack(), c)
+	if stem == CardStem(c) {
+		stem += "_back"
+	}
+	return stem
+}
+
 // CardFileName returns "<project>_<stem>.png", the rendered card file name and
 // the MPC <name>.
 func CardFileName(project string, c CardInfo) string {
 	return project + "_" + CardStem(c) + ".png"
+}
+
+// CardFileNameBack returns "<project>_<back stem>.png", the file name of the
+// back face of a double-faced card.
+func CardFileNameBack(project string, c CardInfo) string {
+	return project + "_" + CardStemBack(c) + ".png"
+}
+
+// doubleFacedLayouts are the Scryfall layouts whose faces are two physical
+// sides of one card. Split, adventure, flip and aftermath cards also have
+// card_faces but are printed on one side.
+var doubleFacedLayouts = map[string]struct{}{
+	"transform":          {},
+	"modal_dfc":          {},
+	"double_faced_token": {},
+	"reversible_card":    {},
+	"battle":             {},
+}
+
+// IsDoubleFacedLayout reports whether a card with this Scryfall layout has a
+// separate back face image.
+func IsDoubleFacedLayout(layout string) bool {
+	_, ok := doubleFacedLayouts[strings.ToLower(strings.TrimSpace(layout))]
+	return ok
 }

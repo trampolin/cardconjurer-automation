@@ -1,0 +1,25 @@
+<order>
+  <details>
+    <quantity>2</quantity>
+    <bracket>18</bracket>
+    <stock>(S30) Standard Smooth</stock>
+    <foil>false</foil>
+  </details>
+  <fronts>
+    <card>
+      <id>/abs/cards/proj_urzas_tower_atq_1.png</id>
+      <slots>0</slots>
+      <name>proj_urzas_tower_atq_1.png</name>
+      <query>Urza&#39;s Tower</query>
+      <sourceType>Local File</sourceType>
+    </card>
+    <card>
+      <id>/abs/cards/proj_fire_ice_mh2_290.png</id>
+      <slots>1</slots>
+      <name>proj_fire_ice_mh2_290.png</name>
+      <query>Fire &amp; Ice</query>
+      <sourceType>Local File</sourceType>
+    </card>
+  </fronts>
+  <backs></backs>
+</order>

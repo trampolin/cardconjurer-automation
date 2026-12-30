@@ -1,11 +1,11 @@
 package cardconjurer
 
 import (
-	"cardconjurer-automation/pkg/common"
 	"context"
 	"fmt"
 	"github.com/chromedp/chromedp"
 	"os"
+	"path/filepath"
 	"time"
 )
 
@@ -54,11 +54,16 @@ func (w *worker) addMargin(browserCtx context.Context) error {
 	return nil
 }
 
-func (w *worker) replaceArtwork(card common.CardInfo, browserCtx context.Context) error {
-	if w.config.InputArtworkFolder == "" {
-		//return nil
+// artworkPath is the artwork file of a face in the input folder. An empty
+// folder yields "" (no artwork).
+func artworkPath(folder, faceName string) string {
+	if folder == "" {
+		return ""
 	}
+	return filepath.Join(folder, faceName+".png")
+}
 
+func (w *worker) replaceArtwork(f face, browserCtx context.Context) error {
 	// Click on the artwork tab and wait for the file input to be visible
 	w.logger.Info("Starting artwork import")
 	inputSelector := `input[type="file"][accept*=".png"][data-dropfunction="uploadArt"]`
@@ -72,23 +77,26 @@ func (w *worker) replaceArtwork(card common.CardInfo, browserCtx context.Context
 	}
 
 	// Check if a matching PNG file exists in the artwork folder
-	filename := fmt.Sprintf("%s.png", card.GetNameFront())
-	filepath := fmt.Sprintf("%s/%s", w.config.InputArtworkFolder, filename)
-	if _, err := os.Stat(filepath); err != nil {
+	path := artworkPath(w.config.InputArtworkFolder, f.Name)
+	if path == "" {
+		w.logger.Info("No artwork folder configured, keeping the official art")
+		return nil
+	}
+	if _, err := os.Stat(path); err != nil {
 		if os.IsNotExist(err) {
-			w.logger.Infof("Artwork file not found: %s", filepath)
+			w.logger.Infof("Artwork file not found: %s", path)
 			return nil
 		}
 
 		return err
 	}
 
-	w.logger.Infof("Artwork file found: %s", filepath)
+	w.logger.Infof("Artwork file found: %s", path)
 	// Set the file path as value for the file input
-	if err := waitForCanvasChange(browserCtx, chromedp.SetUploadFiles(inputSelector, []string{filepath}), true, artworkCanvasTimeout); err != nil {
-		return fmt.Errorf("upload artwork %s: %w", filepath, err)
+	if err := waitForCanvasChange(browserCtx, chromedp.SetUploadFiles(inputSelector, []string{path}), true, artworkCanvasTimeout); err != nil {
+		return fmt.Errorf("upload artwork %s: %w", path, err)
 	}
-	w.logger.Infof("Artwork file %s set successfully.", filepath)
+	w.logger.Infof("Artwork file %s set successfully.", path)
 
 	return nil
 }

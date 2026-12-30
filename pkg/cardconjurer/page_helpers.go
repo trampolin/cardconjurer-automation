@@ -35,18 +35,113 @@ func parsePrinting(text string) (set, collector string, ok bool) {
 	return strings.ToLower(m[1]), strings.ToLower(m[2]), true
 }
 
-// findPrintingOption returns the value of the option whose set code and collector
-// number equal the requested ones (case-insensitive).
-func findPrintingOption(options []importOption, set, collector string) (string, bool) {
+// firstPrintingOption returns the first option with the requested set and
+// collector number (case-insensitive).
+func firstPrintingOption(options []importOption, set, collector string) (importOption, bool) {
 	set = strings.ToLower(strings.TrimSpace(set))
 	collector = strings.ToLower(strings.TrimSpace(collector))
 	for _, o := range options {
 		s, c, ok := parsePrinting(o.Text)
 		if ok && s == set && c == collector {
-			return o.Value, true
+			return o, true
 		}
 	}
-	return "", false
+	return importOption{}, false
+}
+
+// importSearchName is the text typed into #import-name. CardConjurer searches
+// Scryfall by name substring and only uses the first page of results, so a
+// common front name ("Fire") can push the printing off the page. For cards with
+// a back face name the full "<front> // <back>" name is searched; its options
+// still list one entry per face.
+func importSearchName(front, back string) string {
+	if strings.TrimSpace(back) == "" {
+		return front
+	}
+	return front + " // " + back
+}
+
+// optionName returns the card name part of an option text, i.e. the text before
+// the trailing "(<SET> #<collector>)". If the text has no printing suffix the
+// whole trimmed text is returned.
+func optionName(text string) string {
+	t := strings.TrimSpace(text)
+	if loc := optionTextRe.FindStringIndex(t); loc != nil {
+		return strings.TrimSpace(t[:loc[0]])
+	}
+	return t
+}
+
+// optionNameMatchesFace reports whether an option name denotes the face: the
+// name equals the face name, or CardConjurer decorated it as
+// "<face> (<other>)" or "<other> (<face>)" (printed_name / flavor_name).
+func optionNameMatchesFace(name, face string) bool {
+	n := strings.ToLower(strings.Join(strings.Fields(name), " "))
+	f := strings.ToLower(strings.Join(strings.Fields(face), " "))
+	if f == "" {
+		return false
+	}
+	return n == f || strings.HasPrefix(n, f+" (") || strings.HasSuffix(n, "("+f+")")
+}
+
+// selectFaceOption picks the #import-index option for one face of a printing.
+// CardConjurer creates one option per card face, so a double-faced card has two
+// options with the same "(SET #num)". Among the options of the requested
+// printing it prefers the one whose name matches the face. Without a name match
+// the front falls back to the first option of the printing (single-faced cards)
+// and the back to the second one, but only if exactly two options match the
+// printing; otherwise an error lists what is available. ErrPrintingNotFound is
+// returned when no option has the printing.
+func selectFaceOption(options []importOption, set, collector, faceName string, back bool) (string, error) {
+	set = strings.ToLower(strings.TrimSpace(set))
+	collector = strings.ToLower(strings.TrimSpace(collector))
+	var matches []importOption
+	for _, o := range options {
+		s, c, ok := parsePrinting(o.Text)
+		if ok && s == set && c == collector {
+			matches = append(matches, o)
+		}
+	}
+	if len(matches) == 0 {
+		return "", fmt.Errorf("%w: %s #%s (available: %s)", ErrPrintingNotFound,
+			strings.ToUpper(set), collector, describePrintings(options, 5))
+	}
+	var named []importOption
+	for _, o := range matches {
+		if optionNameMatchesFace(optionName(o.Text), faceName) {
+			named = append(named, o)
+		}
+	}
+	switch {
+	case len(named) > 0 && !back:
+		return named[0].Value, nil
+	case len(named) == 1:
+		return named[0].Value, nil
+	case len(named) > 1:
+		// Several options carry the wanted name (identical face names): the
+		// back is the later one.
+		return named[1].Value, nil
+	}
+	if !back {
+		return matches[0].Value, nil
+	}
+	if len(matches) == 2 {
+		return matches[1].Value, nil
+	}
+	return "", fmt.Errorf("back face %q of %s #%s: cannot choose among %d options: %s",
+		faceName, strings.ToUpper(set), collector, len(matches), describePrintings(matches, 5))
+}
+
+// importLayoutJS evaluates to the Scryfall layout of the scryfallCard entry the
+// option with the given value points to, or "" if it cannot be read.
+// scryfallCard may be a top-level `let`, so it is read defensively.
+func importLayoutJS(value string) string {
+	return fmt.Sprintf(`(() => {
+	const cards = typeof scryfallCard !== 'undefined' ? scryfallCard : undefined;
+	if (!Array.isArray(cards)) { return ''; }
+	const c = cards[Number(%s)];
+	return (c && typeof c.layout === 'string') ? c.layout : '';
+})()`, jsString(value))
 }
 
 // describePrintings lists up to limit available printings for error messages.

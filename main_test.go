@@ -2,12 +2,45 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"go.uber.org/zap"
 )
+
+func TestResolveCardback(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "back.png")
+	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, err := resolveCardback(""); err != nil || got != "" {
+		t.Errorf("empty: got %q, %v", got, err)
+	}
+	if got, err := resolveCardback(file); err != nil || got != file {
+		t.Errorf("absolute file: got %q, %v", got, err)
+	}
+	t.Run("relative becomes absolute", func(t *testing.T) {
+		t.Chdir(dir)
+		got, err := resolveCardback("back.png")
+		if err != nil || !filepath.IsAbs(got) {
+			t.Fatalf("got %q, %v", got, err)
+		}
+		want, _ := filepath.EvalSymlinks(file)
+		if g, _ := filepath.EvalSymlinks(got); g != want {
+			t.Errorf("got %q, want %q", got, file)
+		}
+	})
+	if _, err := resolveCardback(filepath.Join(dir, "missing.png")); err == nil {
+		t.Error("missing file must fail")
+	}
+	if _, err := resolveCardback(dir); err == nil {
+		t.Error("directory must fail")
+	}
+}
 
 type sigHarness struct {
 	sigCh                    chan os.Signal

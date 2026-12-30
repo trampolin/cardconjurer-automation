@@ -30,6 +30,10 @@ type Result struct {
 	Card   common.CardInfo
 	Status Status
 	Err    error
+	// HasBack is true when the card is physically double-faced and its back
+	// image exists (rendered now or found with --skip-existing). Only meaningful
+	// for available results.
+	HasBack bool
 }
 
 // Available reports whether the card file exists and belongs in the XML order.

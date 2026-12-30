@@ -4,24 +4,27 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"github.com/chromedp/chromedp"
 
 	"cardconjurer-automation/pkg/common"
 )
 
-// cardTargetPath is the single place that decides where a rendered card lives.
+// cardTargetPath is the path of the front face of a card.
 func cardTargetPath(config *Config, card common.CardInfo) string {
-	return filepath.Join(config.OutputCardsFolder, common.CardFileName(config.ProjectName, card))
+	return faceTargetPath(config, card, frontFace(card))
 }
 
 func (w *worker) checkIfCardAlreadyExistsInTargetFolder(card common.CardInfo) (bool, error) {
-	targetPath := cardTargetPath(w.config, card)
+	return w.faceFileExists(cardTargetPath(w.config, card))
+}
+
+// faceFileExists reports whether a rendered face file is already there.
+func (w *worker) faceFileExists(targetPath string) (bool, error) {
 	_, err := os.Stat(targetPath)
 	switch {
 	case err == nil:
-		w.logger.Infof("Card already exists: %s", targetPath)
+		w.logger.Infof("Card file already exists: %s", targetPath)
 		return true, nil
 	case os.IsNotExist(err):
 		return false, nil
@@ -30,12 +33,11 @@ func (w *worker) checkIfCardAlreadyExistsInTargetFolder(card common.CardInfo) (b
 	}
 }
 
-func (w *worker) saveCard(card common.CardInfo, browserCtx context.Context) error {
-	w.logger.Info("Saving card")
+func (w *worker) saveCard(f face, targetPath string, browserCtx context.Context) error {
+	w.logger.Infow("Saving card", "face", f.label())
 	if w.session == nil {
 		return fmt.Errorf("save card: no browser session")
 	}
-	targetPath := cardTargetPath(w.config, card)
 
 	tracker := newDownloadTracker()
 	listenCtx, stopListening := context.WithCancel(browserCtx)
@@ -50,7 +52,7 @@ func (w *worker) saveCard(card common.CardInfo, browserCtx context.Context) erro
 
 	guid, err := tracker.Wait(browserCtx, downloadTimeout)
 	if err != nil {
-		return fmt.Errorf("download card %q: %w", card.GetNameFront(), err)
+		return fmt.Errorf("download %s face %q: %w", f.label(), f.Name, err)
 	}
 
 	w.logger.Infof("Moving file to: %s", targetPath)

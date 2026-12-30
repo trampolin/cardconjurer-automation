@@ -1,0 +1,25 @@
+<order>
+  <details>
+    <quantity>3</quantity>
+    <bracket>18</bracket>
+    <stock>(S30) Standard Smooth</stock>
+    <foil>false</foil>
+  </details>
+  <fronts>
+    <card>
+      <id>/abs/cards/proj_fire_apc_128.png</id>
+      <slots>0</slots>
+      <name>proj_fire_apc_128.png</name>
+      <query>Fire</query>
+      <sourceType>Local File</sourceType>
+    </card>
+    <card>
+      <id>/abs/cards/proj_island_lea_1.png</id>
+      <slots>1,2</slots>
+      <name>proj_island_lea_1.png</name>
+      <query>Island</query>
+      <sourceType>Local File</sourceType>
+    </card>
+  </fronts>
+  <backs></backs>
+</order>

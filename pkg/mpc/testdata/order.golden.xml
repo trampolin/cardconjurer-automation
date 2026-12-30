@@ -1,30 +1,25 @@
-<Order>
+<order>
   <details>
     <quantity>3</quantity>
     <bracket>18</bracket>
-    <stock></stock>
+    <stock>(S30) Standard Smooth</stock>
     <foil>false</foil>
   </details>
   <fronts>
     <card>
-      <id>island_lea_1</id>
-      <slots>0</slots>
+      <id>/abs/cards/proj_island_lea_1.png</id>
+      <slots>0,1</slots>
       <name>proj_island_lea_1.png</name>
       <query>Island</query>
+      <sourceType>Local File</sourceType>
     </card>
     <card>
-      <id>island_lea_1</id>
-      <slots>1</slots>
-      <name>proj_island_lea_1.png</name>
-      <query>Island</query>
-    </card>
-    <card>
-      <id>urzas_tower_atq_1</id>
+      <id>/abs/cards/proj_urzas_tower_atq_1.png</id>
       <slots>2</slots>
       <name>proj_urzas_tower_atq_1.png</name>
       <query>Urza&#39;s Tower</query>
+      <sourceType>Local File</sourceType>
     </card>
   </fronts>
   <backs></backs>
-  <cardback></cardback>
-</Order>
+</order>

@@ -32,19 +32,23 @@ func TestParsePrintingEdgeCases(t *testing.T) {
 	}
 }
 
-func TestFindPrintingOptionLeadingZerosAndDuplicates(t *testing.T) {
+func TestSelectFaceOptionLeadingZerosAndDuplicates(t *testing.T) {
 	opts := []importOption{{"A (X #07)", "a"}, {"A (X #7)", "b"}, {"A (X #7)", "c"}}
+	find := func(o []importOption, set, num string) (string, bool) {
+		v, err := selectFaceOption(o, set, num, "", false)
+		return v, err == nil
+	}
 	// Current behavior: strict string equality ("07" != "7"); first duplicate wins.
-	if v, ok := findPrintingOption(opts, "x", "7"); !ok || v != "b" {
+	if v, ok := find(opts, "x", "7"); !ok || v != "b" {
 		t.Errorf("7: got (%q,%v)", v, ok)
 	}
-	if v, ok := findPrintingOption(opts, "x", "07"); !ok || v != "a" {
+	if v, ok := find(opts, "x", "07"); !ok || v != "a" {
 		t.Errorf("07: got (%q,%v)", v, ok)
 	}
-	if _, ok := findPrintingOption(opts[:1], "x", "7"); ok {
+	if _, ok := find(opts[:1], "x", "7"); ok {
 		t.Error("leading zeros are not normalized (documented current behavior)")
 	}
-	if _, ok := findPrintingOption(opts, "x", ""); ok {
+	if _, ok := find(opts, "x", ""); ok {
 		t.Error("empty collector must not match")
 	}
 }

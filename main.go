@@ -54,6 +54,27 @@ func watchSignals(sigCh <-chan os.Signal, done <-chan struct{}, logger *zap.Suga
 	}
 }
 
+// resolveCardback validates the --cardback flag. An empty value means no common
+// cardback and returns "". Otherwise the path must exist and be a regular file;
+// its absolute path is returned.
+func resolveCardback(path string) (string, error) {
+	if path == "" {
+		return "", nil
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", fmt.Errorf("cardback image: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("cardback image %q is not a regular file", path)
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("resolve cardback path %q: %w", path, err)
+	}
+	return abs, nil
+}
+
 // run executes the CLI and returns the exit code, so deferred cleanup
 // (logger sync) runs before the process exits.
 func run() int {
@@ -70,7 +91,18 @@ func run() int {
 	cardsFilter := flag.String("cards-filter", "", "Card filter (optional, comma separated)")
 	workers := flag.Int("workers", 2, "Number of workers")
 	skipExisting := flag.Bool("skip-existing", false, "Skip existing cards in the output directory")
+	cardback := flag.String("cardback", "", "Path to the common cardback image used for all slots without their own back (optional)")
 	flag.Parse()
+
+	// Validate before anything is created or any browser opens.
+	cardbackPath, err := resolveCardback(*cardback)
+	if err != nil {
+		sugar.Errorw("Invalid --cardback", "error", err)
+		return report.ExitFailure
+	}
+	if cardbackPath == "" {
+		sugar.Warn("No --cardback given: the XML order has no common cardback, MPC Autofill leaves such back slots empty")
+	}
 
 	if flag.NArg() < 1 {
 		sugar.Error("Error: Path to CSV file must be provided as an argument.")
@@ -173,6 +205,9 @@ func run() int {
 	mpcCfg := &mpc.Config{
 		ProjectPath: filepath.Dir(csvFile),
 		ProjectName: projectName,
+		CardsFolder: *output,
+		CardBack:    cardbackPath,
+		Cards:       cardList,
 	}
 	orderWriter := mpc.New(mpcCfg, sugar)
 

@@ -13,10 +13,11 @@ import (
 	"cardconjurer-automation/pkg/report"
 )
 
-// Cards appear in the XML in the order received, duplicates included.
+// Without a card list, cards appear in the XML in the order received; the same
+// card delivered twice is merged into one <card> with combined slots.
 func TestRunKeepsReceivedOrder(t *testing.T) {
 	dir := t.TempDir()
-	m := New(&Config{ProjectPath: dir, ProjectName: "proj"}, zap.NewNop().Sugar())
+	m := New(&Config{ProjectPath: dir, ProjectName: "proj", CardsFolder: dir, AbsPath: fakeAbs}, zap.NewNop().Sugar())
 	b := card(1, "Bravo", "lea", "2")
 	a := card(1, "Alpha", "lea", "1")
 	ch := resultsChan(
@@ -40,8 +41,8 @@ func TestRunKeepsReceivedOrder(t *testing.T) {
 	if first < 0 || second < 0 || first > second {
 		t.Errorf("order not preserved:\n%s", s)
 	}
-	if n := strings.Count(s, "Bravo"); n < 2 {
-		t.Errorf("duplicate card should appear twice, Bravo count = %d", n)
+	if !strings.Contains(s, "<slots>0,2</slots>") || !strings.Contains(s, "<slots>1</slots>") {
+		t.Errorf("unexpected slots:\n%s", s)
 	}
 }
 
