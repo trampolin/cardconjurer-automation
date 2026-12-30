@@ -82,10 +82,13 @@ func TestScriptsDoNotEmbedDataURL(t *testing.T) {
 
 func TestCanvasStableScript(t *testing.T) {
 	js := canvasStableScript(1234 * time.Millisecond)
-	for _, want := range []string{">= 1234", "window.art", "HTMLImageElement", ".complete", "getImageData"} {
+	for _, want := range []string{">= 1234", "typeof art !== 'undefined'", "HTMLImageElement", ".complete", "getImageData"} {
 		if !strings.Contains(js, want) {
 			t.Errorf("missing %q in %s", want, js)
 		}
+	}
+	if strings.Contains(js, "window.art") {
+		t.Errorf("script must not use window.art: %s", js)
 	}
 	if strings.Contains(js, "toDataURL") || strings.Contains(js, "data:") {
 		t.Error("stable script must not use data URLs")

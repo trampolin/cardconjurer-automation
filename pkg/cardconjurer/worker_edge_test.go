@@ -39,7 +39,7 @@ func TestHandleCardContextErrorsAreFailures(t *testing.T) {
 				}
 			}
 			w := newWorker(1, zap.NewNop().Sugar(), cfg)
-			w.render = func(_ common.CardInfo, f face, _ context.Context) (string, error) {
+			w.render = func(_ *zap.SugaredLogger, _ common.CardInfo, f face, _ context.Context) (string, error) {
 				if f.Back {
 					return "", tc.backErr
 				}
@@ -64,7 +64,7 @@ func TestHandleCardFailureOutcomeHasNoBack(t *testing.T) {
 	two := &decklist_parser.Card{Count: 1, Name: "A // B", NameFront: "A", NameBack: "B", Set: "isd", CollectorNumber: "51"}
 	cfg := &Config{ProjectName: "p", OutputCardsFolder: t.TempDir()}
 	w := newWorker(1, zap.NewNop().Sugar(), cfg)
-	w.render = func(_ common.CardInfo, f face, _ context.Context) (string, error) {
+	w.render = func(_ *zap.SugaredLogger, _ common.CardInfo, f face, _ context.Context) (string, error) {
 		if f.Back {
 			return "", errNotDoubleFaced
 		}

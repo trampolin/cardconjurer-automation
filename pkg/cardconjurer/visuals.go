@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/chromedp/chromedp"
+	"go.uber.org/zap"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -20,9 +21,9 @@ const (
 	artworkCanvasTimeout = 20 * time.Second
 )
 
-func (w *worker) addMargin(browserCtx context.Context) error {
+func (w *worker) addMargin(log *zap.SugaredLogger, browserCtx context.Context) error {
 	// Click on the frame tab and wait for the dropdown to be visible
-	w.logger.Info("Starting margin import")
+	log.Info("Starting margin import")
 	if err := chromedp.Run(browserCtx,
 		chromedp.Click(`h3.selectable.readable-background[onclick*="toggleCreatorTabs"][onclick*="frame"]`),
 		chromedp.WaitVisible(`#selectFrameGroup`, chromedp.ByID),
@@ -31,7 +32,7 @@ func (w *worker) addMargin(browserCtx context.Context) error {
 	}
 
 	// Select "Margin" in the dropdown and wait for the button to be ready
-	w.logger.Info("Selecting 'Margin' in frame dropdown")
+	log.Info("Selecting 'Margin' in frame dropdown")
 	if err := chromedp.Run(browserCtx,
 		chromedp.SetValue(`#selectFrameGroup`, "Margin"),
 		chromedp.WaitReady(`#addToFull`, chromedp.ByID),
@@ -40,7 +41,7 @@ func (w *worker) addMargin(browserCtx context.Context) error {
 	}
 
 	// Wait for the desired image element to load
-	w.logger.Info("Waiting for margin image element")
+	log.Info("Waiting for margin image element")
 	if err := chromedp.Run(browserCtx,
 		chromedp.WaitReady(`img[src="/img/frames/margins/blackBorderExtensionThumb.png"]`),
 	); err != nil {
@@ -50,12 +51,12 @@ func (w *worker) addMargin(browserCtx context.Context) error {
 	// The snapshot is taken before the click; a timeout fails the card (see
 	// waitForCanvasChange). Each card is freshly imported first, so the canvas has
 	// no margin yet and the click must change it.
-	w.logger.Info("Clicking 'addToFull' and waiting for canvas update")
+	log.Info("Clicking 'addToFull' and waiting for canvas update")
 	if err := waitForCanvasChange(browserCtx, chromedp.Click(`#addToFull`), true, marginCanvasTimeout); err != nil {
 		return fmt.Errorf("add margin: %w", err)
 	}
 
-	w.logger.Info("Margin import finished")
+	log.Info("Margin import finished")
 	return nil
 }
 
@@ -117,17 +118,17 @@ func findArtwork(folder, faceName string) (path string, matchedSanitized bool, e
 	}
 }
 
-func (w *worker) replaceArtwork(f face, browserCtx context.Context) error {
-	w.logger.Info("Starting artwork import")
+func (w *worker) replaceArtwork(log *zap.SugaredLogger, f face, browserCtx context.Context) error {
+	log.Info("Starting artwork import")
 	path, sanitized, err := findArtwork(w.config.InputArtworkFolder, f.Name)
 	if err != nil {
 		return fmt.Errorf("find artwork: %w", err)
 	}
 	if path == "" {
 		if w.config.InputArtworkFolder == "" {
-			w.logger.Info("No artwork folder configured, keeping the official art")
+			log.Info("No artwork folder configured, keeping the official art")
 		} else {
-			w.logger.Infow("No artwork found, keeping the official art",
+			log.Infow("No artwork found, keeping the official art",
 				"face", f.Name,
 				"tried", filepath.Join(w.config.InputArtworkFolder, f.Name+".png"),
 				"sanitizedMatch", "none")
@@ -135,30 +136,30 @@ func (w *worker) replaceArtwork(f face, browserCtx context.Context) error {
 		return nil
 	}
 	if sanitized {
-		w.logger.Infow("Artwork matched by sanitized name", "face", f.Name, "file", path)
+		log.Infow("Artwork matched by sanitized name", "face", f.Name, "file", path)
 	}
 
 	// Click on the artwork tab and wait for the file input to be visible
 	inputSelector := `input[type="file"][accept*=".png"][data-dropfunction="uploadArt"]`
-	if err := w.openTab(browserCtx, "art", inputSelector); err != nil {
+	if err := w.openTab(log, browserCtx, "art", inputSelector); err != nil {
 		return err
 	}
 
-	w.logger.Infof("Artwork file found: %s", path)
+	log.Infof("Artwork file found: %s", path)
 	// Set the file path as value for the file input
 	if err := waitForCanvasChange(browserCtx, chromedp.SetUploadFiles(inputSelector, []string{path}), true, artworkCanvasTimeout); err != nil {
 		return fmt.Errorf("upload artwork %s: %w", path, err)
 	}
-	w.logger.Infof("Artwork file %s set successfully.", path)
+	log.Infof("Artwork file %s set successfully.", path)
 
 	return nil
 }
 
-func (w *worker) removeSetSymbol(browserCtx context.Context) error {
+func (w *worker) removeSetSymbol(log *zap.SugaredLogger, browserCtx context.Context) error {
 	//buttonSelector := `button.input.margin-bottom[onclick*="removeSetSymbol()"]`
 	buttonSelector := `#creator-menu-setSymbol > div:nth-child(3) > button`
 
-	err := w.openTab(browserCtx, "setSymbol", buttonSelector)
+	err := w.openTab(log, browserCtx, "setSymbol", buttonSelector)
 	if err != nil {
 		return err
 	}

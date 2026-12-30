@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/chromedp/chromedp"
+	"go.uber.org/zap"
 
 	"cardconjurer-automation/pkg/common"
 )
@@ -16,15 +17,15 @@ func cardTargetPath(config *Config, card common.CardInfo) string {
 }
 
 func (w *worker) checkIfCardAlreadyExistsInTargetFolder(card common.CardInfo) (bool, error) {
-	return w.faceFileExists(cardTargetPath(w.config, card))
+	return w.faceFileExists(w.logger, cardTargetPath(w.config, card))
 }
 
 // faceFileExists reports whether a rendered face file is already there.
-func (w *worker) faceFileExists(targetPath string) (bool, error) {
+func (w *worker) faceFileExists(log *zap.SugaredLogger, targetPath string) (bool, error) {
 	_, err := os.Stat(targetPath)
 	switch {
 	case err == nil:
-		w.logger.Infof("Card file already exists: %s", targetPath)
+		log.Infof("Card file already exists: %s", targetPath)
 		return true, nil
 	case os.IsNotExist(err):
 		return false, nil
@@ -33,8 +34,8 @@ func (w *worker) faceFileExists(targetPath string) (bool, error) {
 	}
 }
 
-func (w *worker) saveCard(f face, targetPath string, browserCtx context.Context) error {
-	w.logger.Infow("Saving card", "face", f.label())
+func (w *worker) saveCard(log *zap.SugaredLogger, f face, targetPath string, browserCtx context.Context) error {
+	log.Infow("Saving card", "face", f.label())
 	if w.session == nil {
 		return fmt.Errorf("save card: no browser session")
 	}
@@ -55,10 +56,10 @@ func (w *worker) saveCard(f face, targetPath string, browserCtx context.Context)
 		return fmt.Errorf("download %s face %q: %w", f.label(), f.Name, err)
 	}
 
-	w.logger.Infof("Moving file to: %s", targetPath)
+	log.Infof("Moving file to: %s", targetPath)
 	if err := finishDownload(w.session.ws.downloadDir, guid, targetPath); err != nil {
 		return err
 	}
-	w.logger.Infof("File successfully moved: %s", targetPath)
+	log.Infof("File successfully moved: %s", targetPath)
 	return nil
 }

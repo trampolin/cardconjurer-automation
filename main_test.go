@@ -116,6 +116,17 @@ func (h *sigHarness) waitExit(t *testing.T) {
 	}
 }
 
+func (h *sigHarness) waitFor(t *testing.T, cond func() bool, timeout time.Duration, msg string) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out after %s waiting for %s", timeout, msg)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func TestWatchSignalsNoSignal(t *testing.T) {
 	h := startWatch(t)
 	close(h.done)
@@ -128,9 +139,7 @@ func TestWatchSignalsNoSignal(t *testing.T) {
 func TestWatchSignalsOneSignal(t *testing.T) {
 	h := startWatch(t)
 	h.sigCh <- os.Interrupt
-	for h.stops.Load() == 0 {
-		time.Sleep(time.Millisecond)
-	}
+	h.waitFor(t, func() bool { return h.stops.Load() != 0 }, 5*time.Second, "stop callback")
 	close(h.done) // run finished
 	h.waitExit(t)
 	if h.stops.Load() != 1 || h.cancels.Load() != 0 || h.releases.Load() != 0 || !h.interrupted.Load() {

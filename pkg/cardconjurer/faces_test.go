@@ -189,13 +189,13 @@ func TestFaceTargetPath(t *testing.T) {
 	// faceFileExists drives the skip decision per face.
 	w := newWorker(1, zap.NewNop().Sugar(), cfg)
 	back := faceTargetPath(cfg, card, backFace(card))
-	if ok, err := w.faceFileExists(back); err != nil || ok {
+	if ok, err := w.faceFileExists(w.logger, back); err != nil || ok {
 		t.Fatalf("before: ok=%v err=%v", ok, err)
 	}
 	if err := os.WriteFile(back, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := w.faceFileExists(back); err != nil || !ok {
+	if ok, err := w.faceFileExists(w.logger, back); err != nil || !ok {
 		t.Fatalf("after: ok=%v err=%v", ok, err)
 	}
 	if ok, _ := w.checkIfCardAlreadyExistsInTargetFolder(card); ok {

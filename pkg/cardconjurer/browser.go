@@ -7,6 +7,7 @@ import (
 
 	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/chromedp"
+	"go.uber.org/zap"
 )
 
 func (w *worker) openBrowser(parentCtx context.Context) (context.Context, error) {
@@ -74,15 +75,15 @@ func (w *worker) closeBrowser() {
 
 // openTab opens a tab by its name (e.g. "import", "frame").
 // It can wait for any number of selectors after the click.
-func (w *worker) openTab(ctx context.Context, tabName string, waitForSelectors ...string) error {
+func (w *worker) openTab(log *zap.SugaredLogger, ctx context.Context, tabName string, waitForSelectors ...string) error {
 	selector := fmt.Sprintf(`h3.selectable.readable-background[onclick*="toggleCreatorTabs"][onclick*="%s"]`, tabName)
-	w.logger.Infof("Opening tab: %s", tabName)
+	log.Infof("Opening tab: %s", tabName)
 	actions := []chromedp.Action{
 		chromedp.Click(selector),
 	}
 	for _, sel := range waitForSelectors {
 		if sel != "" {
-			w.logger.Infof("Waiting for element after tab switch: %s", sel)
+			log.Infof("Waiting for element after tab switch: %s", sel)
 			actions = append(actions, chromedp.WaitVisible(sel))
 		}
 	}

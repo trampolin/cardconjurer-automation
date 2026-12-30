@@ -5,21 +5,22 @@ import (
 	"context"
 	"fmt"
 	"github.com/chromedp/chromedp"
+	"go.uber.org/zap"
 	"strings"
 	"time"
 )
 
 // importCard imports one face of a card. For cards with a back face name it
 // returns the Scryfall layout of the imported entry (empty otherwise).
-func (w *worker) importCard(cardData common.CardInfo, f face, browserCtx context.Context) (string, error) {
-	w.logger.Infow("Starting import", "face", f.label())
+func (w *worker) importCard(log *zap.SugaredLogger, cardData common.CardInfo, f face, browserCtx context.Context) (string, error) {
+	log.Infow("Starting import", "face", f.label())
 
-	err := w.openTab(browserCtx, "import", "#import-name", "#autoFrame")
+	err := w.openTab(log, browserCtx, "import", "#import-name", "#autoFrame")
 	if err != nil {
 		return "", fmt.Errorf("open import tab: %w", err)
 	}
 
-	w.logger.Info("Import tab opened, selecting option 'Seventh' in dropdown.")
+	log.Info("Import tab opened, selecting option 'Seventh' in dropdown.")
 	// Select option 'Seventh' in dropdown with id 'autoFrame' and wait for checkbox to be ready
 	if err := chromedp.Run(browserCtx,
 		chromedp.SetValue(`#autoFrame`, "Seventh"),
@@ -29,15 +30,15 @@ func (w *worker) importCard(cardData common.CardInfo, f face, browserCtx context
 	}
 
 	// Further actions: check_import_all_prints and load_card
-	w.logger.Info("Checking 'Import All Prints' checkbox and loading card")
-	if err := w.checkImportAllPrints(browserCtx); err != nil {
+	log.Info("Checking 'Import All Prints' checkbox and loading card")
+	if err := w.checkImportAllPrints(log, browserCtx); err != nil {
 		return "", fmt.Errorf("check 'Import All Prints': %w", err)
 	}
-	w.logger.Info("Loading card")
-	return w.loadCard(cardData, f, browserCtx)
+	log.Info("Loading card")
+	return w.loadCard(log, cardData, f, browserCtx)
 }
 
-func (w *worker) checkImportAllPrints(browserCtx context.Context) error {
+func (w *worker) checkImportAllPrints(log *zap.SugaredLogger, browserCtx context.Context) error {
 	var checked bool
 	// Check if checkbox is checked
 	err := chromedp.Run(browserCtx,
@@ -47,7 +48,7 @@ func (w *worker) checkImportAllPrints(browserCtx context.Context) error {
 		return fmt.Errorf("read checkbox state: %w", err)
 	}
 	if !checked {
-		w.logger.Info("Checkbox 'Import All Prints' is not checked, clicking it.")
+		log.Info("Checkbox 'Import All Prints' is not checked, clicking it.")
 		// Click parent element of checkbox and wait until checkbox is visible again
 		err = chromedp.Run(browserCtx,
 			chromedp.EvaluateAsDevTools(`document.querySelector('#importAllPrints').parentElement.click()`, nil),
@@ -59,13 +60,34 @@ func (w *worker) checkImportAllPrints(browserCtx context.Context) error {
 	return nil
 }
 
-func (w *worker) loadCard(cardData common.CardInfo, f face, browserCtx context.Context) (string, error) {
+// errLayoutUnreadable is the failure for a back-face card whose layout could
+// not be read from the page.
+func errLayoutUnreadable(front, back, value string) error {
+	return fmt.Errorf("card %q has a back face %q but its layout could not be read from the page (scryfallCard[%s].layout)",
+		front, back, value)
+}
+
+// checkBackLayout decides, from the layout pre of the first matching printing,
+// whether a back face may be imported. It returns nil for a double-faced
+// layout, an errNotDoubleFaced-wrapped error for any other layout (an outcome),
+// and a plain error when the layout is empty (unreadable; a failure).
+func checkBackLayout(pre, front, back, value string) error {
+	switch {
+	case pre == "":
+		return errLayoutUnreadable(front, back, value)
+	case !common.IsDoubleFacedLayout(pre):
+		return fmt.Errorf("printing has layout %q: %w", pre, errNotDoubleFaced)
+	}
+	return nil
+}
+
+func (w *worker) loadCard(log *zap.SugaredLogger, cardData common.CardInfo, f face, browserCtx context.Context) (string, error) {
 	// Before entering name: remove all options from dropdown
-	w.logger.Info("Removing all options from #import-index before new search")
+	log.Info("Removing all options from #import-index before new search")
 	if err := chromedp.Run(browserCtx,
 		chromedp.Evaluate(`document.querySelectorAll('#import-index option').forEach(o => o.remove())`, nil),
 	); err != nil {
-		w.logger.Warnw("Could not remove options in dropdown", "error", err)
+		log.Warnw("Could not remove options in dropdown", "error", err)
 		// not a fatal error, continue
 	}
 
@@ -113,8 +135,8 @@ func (w *worker) loadCard(cardData common.CardInfo, f face, browserCtx context.C
 			if err := chromedp.Run(browserCtx, chromedp.Evaluate(importLayoutJS(first.Value), &pre)); err != nil {
 				return "", fmt.Errorf("read layout of card %q: %w", cardData.GetNameFront(), err)
 			}
-			if pre != "" && !common.IsDoubleFacedLayout(pre) {
-				return pre, fmt.Errorf("printing has layout %q: %w", pre, errNotDoubleFaced)
+			if err := checkBackLayout(pre, cardData.GetNameFront(), f.Name, first.Value); err != nil {
+				return pre, err
 			}
 		}
 	}
@@ -160,8 +182,7 @@ func (w *worker) loadCard(cardData common.CardInfo, f face, browserCtx context.C
 		return "", fmt.Errorf("read layout of card %q: %w", cardData.GetNameFront(), err)
 	}
 	if layout == "" {
-		return "", fmt.Errorf("card %q has a back face %q but its layout could not be read from the page (scryfallCard[%s].layout)",
-			cardData.GetNameFront(), cardData.GetNameBack(), value)
+		return "", errLayoutUnreadable(cardData.GetNameFront(), cardData.GetNameBack(), value)
 	}
 	return layout, nil
 }

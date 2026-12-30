@@ -81,7 +81,7 @@ func TestHandleCard(t *testing.T) {
 			}
 			w := newWorker(1, zap.NewNop().Sugar(), cfg)
 			var calls []string
-			w.render = func(_ common.CardInfo, f face, _ context.Context) (string, error) {
+			w.render = func(_ *zap.SugaredLogger, _ common.CardInfo, f face, _ context.Context) (string, error) {
 				calls = append(calls, f.label())
 				r := tc.front
 				if f.Back {

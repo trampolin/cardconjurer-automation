@@ -239,11 +239,13 @@ const (
 // finished loading. creator-23.js keeps the artwork in the global `art` Image;
 // uploadArt() sets art.src synchronously (called from changeCardIndex, line ~3849
 // `uploadArt(cardToImport.image_uris.art_crop, 'autoFit')`), so art.complete is
-// false until the Scryfall art arrives, however late. If `art` does not exist the
-// check is skipped (canvas-only stability) instead of hanging.
+// false until the Scryfall art arrives, however late. `art` is read through
+// typeof, not window.art, so it also works if the page declares it with a
+// top-level let/const (which does not create a window property). If `art` does
+// not exist the check is skipped (canvas-only stability) instead of hanging.
 func canvasStableScript(quiet time.Duration) string {
 	return fmt.Sprintf(`(() => {
-	const a = window.art;
+	const a = (typeof art !== 'undefined') ? art : undefined;
 	if (a instanceof HTMLImageElement && !a.complete) { window.__ccLast = null; return false; }
 	const f = %s;
 	if (f === '') { return false; }
