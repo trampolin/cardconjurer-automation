@@ -6,8 +6,10 @@ import (
 	"cardconjurer-automation/pkg/common"
 	"cardconjurer-automation/pkg/decklist_parser"
 	"cardconjurer-automation/pkg/mpc"
+	"cardconjurer-automation/pkg/report"
 	"context"
 	"flag"
+	"fmt"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
@@ -15,12 +17,46 @@ import (
 	"go.uber.org/zap/zapcore"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 )
 
 func main() {
+	os.Exit(run())
+}
+
+// watchSignals implements the two-stage interrupt: the first signal calls stop
+// (graceful) and logs that a second one forces stop; the second calls cancel
+// (hard), then release (e.g. signal.Stop so a third signal kills the process)
+// and returns. It also returns when done is closed. interrupted is set on the
+// first signal.
+func watchSignals(sigCh <-chan os.Signal, done <-chan struct{}, logger *zap.SugaredLogger,
+	stop, cancel, release func(), interrupted *atomic.Bool) {
+	for n := 0; n < 2; n++ {
+		select {
+		case <-done:
+			return
+		case sig := <-sigCh:
+			interrupted.Store(true)
+			if n == 0 {
+				logger.Warnw("Interrupt received: finishing in-flight cards, not starting new ones. Press Ctrl+C again to force stop", "signal", sig.String())
+				stop()
+			} else {
+				logger.Warnw("Second interrupt received: forcing stop. Press Ctrl+C a third time to kill immediately", "signal", sig.String())
+				cancel()
+				release()
+			}
+		}
+	}
+}
+
+// run executes the CLI and returns the exit code, so deferred cleanup
+// (logger sync) runs before the process exits.
+func run() int {
 	cfg := zap.NewProductionConfig()
 	cfg.EncoderConfig.EncodeTime = zapcore.TimeEncoderOfLayout("2006-01-02 15:04:05.000000")
 
@@ -40,7 +76,7 @@ func main() {
 		sugar.Error("Error: Path to CSV file must be provided as an argument.")
 		sugar.Info("Usage: ./program [flags] <csv-file>")
 		flag.Usage()
-		os.Exit(1)
+		return 1
 	}
 	csvFile := flag.Arg(0)
 
@@ -66,20 +102,24 @@ func main() {
 	//serve(sugar)
 
 	if err := os.MkdirAll(*input, 0755); err != nil {
-		sugar.Fatalf("Could not create artwork folder: %v", err)
+		sugar.Errorw("Could not create artwork folder", "error", err)
+		return report.ExitFailure
 	}
 	if err := os.MkdirAll(*output, 0755); err != nil {
-		sugar.Fatalf("Could not create cards folder: %v", err)
+		sugar.Errorw("Could not create cards folder", "error", err)
+		return report.ExitFailure
 	}
 
 	dp, err := decklist_parser.New(csvFile)
 	if err != nil {
-		sugar.Fatal(err)
+		sugar.Errorw("Could not open decklist", "error", err)
+		return report.ExitFailure
 	}
 
 	decklist, err := dp.Parse()
 	if err != nil {
-		sugar.Fatal(err)
+		sugar.Errorw("Could not parse decklist", "error", err)
+		return report.ExitFailure
 	}
 
 	sugar.Infof("card filter: %s", *cardsFilter)
@@ -102,7 +142,8 @@ func main() {
 	}
 
 	wg := &sync.WaitGroup{}
-	ctx := context.Background()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
 	ccCfg := &cardconjurer.Config{
 		Workers:            *workers,
@@ -115,28 +156,68 @@ func main() {
 
 	cc, err := cardconjurer.New(ccCfg, sugar, cardList)
 	if err != nil {
-		sugar.Fatal(err)
+		sugar.Errorw("Could not create CardConjurer", "error", err)
+		return report.ExitFailure
 	}
 
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		cc.Run(ctx)
-	}()
+	// First signal: graceful stop. Second signal: cancel the context (hard).
+	// Third signal: default Go behavior (signal.Stop was called) kills the process.
+	var interrupted atomic.Bool
+	sigCh := make(chan os.Signal, 2)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sigCh)
+	sigDone := make(chan struct{})
+	defer close(sigDone)
+	go watchSignals(sigCh, sigDone, sugar, cc.Stop, cancel, func() { signal.Stop(sigCh) }, &interrupted)
 
 	mpcCfg := &mpc.Config{
 		ProjectPath: filepath.Dir(csvFile),
 		ProjectName: projectName,
 	}
+	orderWriter := mpc.New(mpcCfg, sugar)
 
-	mpc := mpc.New(mpcCfg, sugar)
+	// Tee: collect every result for the summary and forward it to the XML writer.
+	// The output channel holds one slot per card, so neither side can block the other.
+	toMPC := make(chan report.Result, len(cardList))
+	var results []report.Result
+	var xmlWritten bool
+	var xmlErr error
 
+	wg.Add(3)
 	go func() {
 		defer wg.Done()
-		mpc.Run(cc.GetOutputChan(), ctx)
+		cc.Run(ctx)
+	}()
+	go func() {
+		defer wg.Done()
+		defer close(toMPC)
+		for r := range cc.GetOutputChan() {
+			results = append(results, r)
+			toMPC <- r
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		xmlWritten, xmlErr = orderWriter.Run(toMPC)
 	}()
 
 	wg.Wait()
+
+	summary := report.Summarize(results)
+	if xmlErr != nil {
+		sugar.Errorw("Could not write XML order", "error", xmlErr)
+	}
+	fmt.Println(summary.Format())
+	switch {
+	case xmlErr != nil:
+		fmt.Println("XML order: NOT written (error, see log)")
+	case xmlWritten:
+		fmt.Printf("XML order: %s (%d cards)\n", orderWriter.XMLPath(), summary.Available())
+	default:
+		fmt.Println("XML order: not written (no cards available)")
+	}
+
+	return report.ExitCode(summary, interrupted.Load(), xmlErr)
 }
 
 func serve(logger *zap.SugaredLogger) {

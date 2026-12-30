@@ -62,7 +62,8 @@ type browserSession struct {
 func (s *browserSession) close() error {
 	var errs []error
 	if s.closeBrowser != nil {
-		if err := s.closeBrowser(); err != nil {
+		if err := s.closeBrowser(); err != nil && !errors.Is(err, context.Canceled) {
+			// context.Canceled is expected after a hard stop; not an error.
 			errs = append(errs, fmt.Errorf("close browser: %w", err))
 		}
 	}

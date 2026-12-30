@@ -15,6 +15,7 @@ import (
 
 	"cardconjurer-automation/pkg/common"
 	"cardconjurer-automation/pkg/decklist_parser"
+	"cardconjurer-automation/pkg/report"
 )
 
 func listEntries(t *testing.T, dir, prefix string) map[string]bool {
@@ -77,7 +78,7 @@ func TestIntegrationParallelDownloads(t *testing.T) {
 		cc.Run(ctx)
 	}()
 
-	var got []common.CardInfo
+	var got []Result
 	out := cc.GetOutputChan()
 loop:
 	for {
@@ -94,7 +95,12 @@ loop:
 	<-done
 
 	if len(got) != 2 {
-		t.Errorf("output channel returned %d cards, want 2", len(got))
+		t.Errorf("output channel returned %d results, want 2", len(got))
+	}
+	for _, r := range got {
+		if r.Status != report.StatusRendered {
+			t.Errorf("%s: status %s (err %v), want rendered", r.Card.GetFullName(), r.Status, r.Err)
+		}
 	}
 
 	for _, name := range []string{"it_sol_ring_c21_263.png", "it_sol_ring_cmr_472.png"} {

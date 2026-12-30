@@ -2,6 +2,8 @@ package cardconjurer
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -75,7 +77,7 @@ func TestSessionCloseRunsAllStepsOnError(t *testing.T) {
 	called := map[string]bool{}
 	s := &browserSession{
 		ws:           ws,
-		closeBrowser: func() error { return context.Canceled },
+		closeBrowser: func() error { return errors.New("close failed") },
 		cancelCtx:    func() { called["ctx"] = true },
 		cancelAlloc:  func() { called["alloc"] = true },
 	}
@@ -84,6 +86,22 @@ func TestSessionCloseRunsAllStepsOnError(t *testing.T) {
 	}
 	if !called["ctx"] || !called["alloc"] {
 		t.Errorf("cancel funcs not all called: %v", called)
+	}
+	if _, err := os.Stat(ws.root); !os.IsNotExist(err) {
+		t.Errorf("temp dir still exists: %v", err)
+	}
+}
+
+// After a hard stop chromedp.Cancel returns context.Canceled; that is not an
+// error, but the cleanup must still run.
+func TestSessionCloseIgnoresContextCanceled(t *testing.T) {
+	ws, err := newWorkspace(3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &browserSession{ws: ws, closeBrowser: func() error { return fmt.Errorf("cancel: %w", context.Canceled) }}
+	if err := s.close(); err != nil {
+		t.Errorf("close = %v, want nil", err)
 	}
 	if _, err := os.Stat(ws.root); !os.IsNotExist(err) {
 		t.Errorf("temp dir still exists: %v", err)

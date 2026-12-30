@@ -1,7 +1,7 @@
 package mpc
 
 import (
-	"context"
+	"errors"
 	"flag"
 	"os"
 	"path/filepath"
@@ -13,6 +13,7 @@ import (
 
 	"cardconjurer-automation/pkg/common"
 	"cardconjurer-automation/pkg/decklist_parser"
+	"cardconjurer-automation/pkg/report"
 )
 
 var update = flag.Bool("update", false, "update golden files")
@@ -138,14 +139,14 @@ func TestRunWritesXML(t *testing.T) {
 	dir := t.TempDir()
 	m := New(&Config{ProjectPath: dir, ProjectName: "proj"}, zap.NewNop().Sugar())
 
-	ch := make(chan common.CardInfo, 2)
+	ch := make(chan report.Result, 2)
 	for _, c := range sampleCards() {
-		ch <- c
+		ch <- report.Result{Card: c, Status: report.StatusRendered}
 	}
 	close(ch)
 
-	if err := m.Run(ch, context.Background()); err != nil {
-		t.Fatal(err)
+	if written, err := m.Run(ch); err != nil || !written {
+		t.Fatalf("Run = %v, %v", written, err)
 	}
 	got, err := os.ReadFile(filepath.Join(dir, "proj.xml"))
 	if err != nil {
@@ -171,33 +172,80 @@ func TestUpdateBracketAllBoundaries(t *testing.T) {
 	}
 }
 
-// Pins current behavior: no cards means no XML file is written. Failed or
-// empty results are not reported; see docs/backlog.md #5.
-func TestRunZeroCardsWritesNothing(t *testing.T) {
+func resultsChan(rs ...report.Result) <-chan report.Result {
+	ch := make(chan report.Result, len(rs))
+	for _, r := range rs {
+		ch <- r
+	}
+	close(ch)
+	return ch
+}
+
+// With nothing available no XML is written and an existing file is untouched.
+func TestRunNothingAvailableWritesNothing(t *testing.T) {
+	failed := report.Result{Card: card(1, "Island", "lea", "1"), Status: report.StatusFailed, Err: errors.New("boom")}
+	notDone := report.Result{Card: card(1, "Swamp", "lea", "2"), Status: report.StatusNotProcessed}
+
+	t.Run("no file created", func(t *testing.T) {
+		dir := t.TempDir()
+		m := New(&Config{ProjectPath: dir, ProjectName: "proj"}, zap.NewNop().Sugar())
+		for _, ch := range []<-chan report.Result{resultsChan(), resultsChan(failed, notDone)} {
+			if written, err := m.Run(ch); err != nil || written {
+				t.Fatalf("Run = %v, %v", written, err)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(dir, "proj.xml")); !os.IsNotExist(err) {
+			t.Errorf("expected no file, stat err = %v", err)
+		}
+	})
+
+	t.Run("existing file untouched", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "proj.xml")
+		if err := os.WriteFile(path, []byte("old"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		m := New(&Config{ProjectPath: dir, ProjectName: "proj"}, zap.NewNop().Sugar())
+		if _, err := m.Run(resultsChan(failed)); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := os.ReadFile(path); string(got) != "old" {
+			t.Errorf("existing file changed: %q", got)
+		}
+	})
+}
+
+// Only rendered and skipped cards end up in the XML; no temp files remain.
+func TestRunPartialXML(t *testing.T) {
 	dir := t.TempDir()
 	m := New(&Config{ProjectPath: dir, ProjectName: "proj"}, zap.NewNop().Sugar())
-	ch := make(chan common.CardInfo)
-	close(ch)
-	if err := m.Run(ch, context.Background()); err != nil {
+	cs := sampleCards()
+	ch := resultsChan(
+		report.Result{Card: cs[0], Status: report.StatusRendered},
+		report.Result{Card: card(1, "Bad", "lea", "9"), Status: report.StatusFailed, Err: errors.New("x")},
+		report.Result{Card: card(1, "Late", "lea", "8"), Status: report.StatusNotProcessed},
+		report.Result{Card: cs[1], Status: report.StatusSkipped},
+	)
+	if written, err := m.Run(ch); err != nil || !written {
+		t.Fatalf("Run = %v, %v", written, err)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "proj.xml"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "proj.xml")); !os.IsNotExist(err) {
-		t.Errorf("expected no file, stat err = %v", err)
+	if string(got) != string(buildOrderXML(t)) {
+		t.Errorf("XML should contain exactly the two available cards:\n%s", got)
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 1 {
+		t.Errorf("unexpected files in dir: %v", entries)
 	}
 }
 
-func TestRunCancelledContext(t *testing.T) {
-	dir := t.TempDir()
-	m := New(&Config{ProjectPath: dir, ProjectName: "proj"}, zap.NewNop().Sugar())
-
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	ch := make(chan common.CardInfo) // open, never written
-
-	if err := m.Run(ch, ctx); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "proj.xml")); !os.IsNotExist(err) {
-		t.Errorf("expected no file, stat err = %v", err)
+func TestRunWriteErrorReturned(t *testing.T) {
+	m := New(&Config{ProjectPath: filepath.Join(t.TempDir(), "missing"), ProjectName: "proj"}, zap.NewNop().Sugar())
+	written, err := m.Run(resultsChan(report.Result{Card: sampleCards()[0], Status: report.StatusRendered}))
+	if err == nil || written {
+		t.Fatalf("Run = %v, %v; want error", written, err)
 	}
 }

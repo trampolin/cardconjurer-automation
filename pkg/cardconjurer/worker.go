@@ -1,10 +1,13 @@
 package cardconjurer
 
 import (
-	"cardconjurer-automation/pkg/common"
 	"context"
-	"go.uber.org/zap"
 	"time"
+
+	"go.uber.org/zap"
+
+	"cardconjurer-automation/pkg/common"
+	"cardconjurer-automation/pkg/report"
 )
 
 type worker struct {
@@ -22,43 +25,46 @@ func newWorker(workerID int, logger *zap.SugaredLogger, config *Config) *worker 
 	}
 }
 
-func (w *worker) startWorker(ctx context.Context, cardsChan <-chan common.CardInfo, outputChan chan<- common.CardInfo) {
-	browserCtx, err := w.openBrowser(ctx)
-	if err != nil {
-		w.logger.Errorw("Error opening browser", "error", err)
-		return
-	}
-
-	defer func() {
-		w.closeBrowser()
-		w.logger.Info("Browser closed")
-	}()
-
-	for {
-		select {
-		case <-ctx.Done():
-			w.logger.Info("Context finished, stopping worker")
-			return
-		case card, ok := <-cardsChan:
-			if !ok {
-				w.logger.Info("cardsChan closed, stopping worker")
-				return
-			}
-
-			err := w.handleCard(card, browserCtx)
-			if err != nil {
-				continue
-			}
-
-			outputChan <- card
-			time.Sleep(time.Millisecond * 250)
-
-			w.logger.Info("Card processed.")
-		}
-	}
+// browserProcessor is the production cardProcessor: one worker with its own
+// Chrome instance.
+type browserProcessor struct {
+	w          *worker
+	browserCtx context.Context
 }
 
-func (w *worker) handleCard(card common.CardInfo, browserCtx context.Context) error {
+// newBrowserProcessor opens a browser for the worker. Used as the default
+// processorFactory.
+func newBrowserProcessor(ctx context.Context, id int, cfg *Config, logger *zap.SugaredLogger) (cardProcessor, error) {
+	w := newWorker(id, logger, cfg)
+	browserCtx, err := w.openBrowser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &browserProcessor{w: w, browserCtx: browserCtx}, nil
+}
+
+func (p *browserProcessor) Process(ctx context.Context, card common.CardInfo) (report.Status, error) {
+	status, err := p.w.handleCard(card, p.browserCtx)
+	if err != nil {
+		return report.StatusFailed, err
+	}
+	if status == report.StatusRendered {
+		select {
+		case <-ctx.Done():
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+	return status, nil
+}
+
+func (p *browserProcessor) Close() {
+	p.w.closeBrowser()
+	p.w.logger.Info("Browser closed")
+}
+
+// handleCard returns StatusSkipped when the card file already exists and
+// skipping is enabled, StatusRendered after a successful render.
+func (w *worker) handleCard(card common.CardInfo, browserCtx context.Context) (report.Status, error) {
 	oldLogger := w.logger
 	w.logger = w.logger.With("card", card.GetFullName())
 	defer func() {
@@ -71,45 +77,45 @@ func (w *worker) handleCard(card common.CardInfo, browserCtx context.Context) er
 		exists, err := w.checkIfCardAlreadyExistsInTargetFolder(card)
 		if err != nil {
 			w.logger.Errorw("Error checking if card exists", "error", err)
-			return err
+			return report.StatusFailed, err
 		}
 
 		if exists {
 			w.logger.Info("Card already exists, skipping generation")
-			return nil
+			return report.StatusSkipped, nil
 		}
 	}
 
 	err := w.importCard(card, browserCtx)
 	if err != nil {
 		w.logger.Errorw("Error importing card", "error", err)
-		return err
+		return report.StatusFailed, err
 	}
 
 	w.logger.Info("Card imported, adding margin")
 	err = w.addMargin(browserCtx)
 	if err != nil {
 		w.logger.Errorw("Error adding margin", "error", err)
-		return err
+		return report.StatusFailed, err
 	}
 
 	err = w.replaceArtwork(card, browserCtx)
 	if err != nil {
 		w.logger.Errorw("Error replacing artwork", "error", err)
-		return err
+		return report.StatusFailed, err
 	}
 
 	err = w.removeSetSymbol(browserCtx)
 	if err != nil {
 		w.logger.Errorw("Error removing set symbol", "error", err)
-		return err
+		return report.StatusFailed, err
 	}
 
 	err = w.saveCard(card, browserCtx)
 	if err != nil {
 		w.logger.Errorw("Error saving card", "error", err)
-		return err
+		return report.StatusFailed, err
 	}
 
-	return nil
+	return report.StatusRendered, nil
 }
