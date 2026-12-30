@@ -16,6 +16,7 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -54,6 +55,25 @@ func watchSignals(sigCh <-chan os.Signal, done <-chan struct{}, logger *zap.Suga
 	}
 }
 
+const defaultBaseURL = "https://cardconjurer.app/"
+
+// resolveBaseURL validates the --base-url flag: after trimming whitespace it
+// must be an absolute http or https URL with a host.
+func resolveBaseURL(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	u, err := url.Parse(s)
+	if err != nil {
+		return "", fmt.Errorf("base url %q: %w", raw, err)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return "", fmt.Errorf("base url %q must start with http:// or https://", raw)
+	}
+	if u.Hostname() == "" {
+		return "", fmt.Errorf("base url %q has no host", raw)
+	}
+	return s, nil
+}
+
 // resolveCardback validates the --cardback flag. An empty value means no common
 // cardback and returns "". Otherwise the path must exist and be a regular file;
 // its absolute path is returned.
@@ -85,7 +105,8 @@ func run() int {
 	defer logger.Sync()
 	sugar := logger.Sugar()
 
-	baseUrl := flag.String("base-url", "", "base url")
+	baseUrl := flag.String("base-url", defaultBaseURL, "CardConjurer base URL (absolute http or https URL)")
+	headless := flag.Bool("headless", false, "Run Chrome without a visible window (default: visible window)")
 	output := flag.String("output", "", "Path to the output directory for cards")
 	input := flag.String("input", "", "Path to the artwork directory")
 	cardsFilter := flag.String("cards-filter", "", "Card filter (optional, comma separated)")
@@ -98,6 +119,11 @@ func run() int {
 	cardbackPath, err := resolveCardback(*cardback)
 	if err != nil {
 		sugar.Errorw("Invalid --cardback", "error", err)
+		return report.ExitFailure
+	}
+	baseURLValue, err := resolveBaseURL(*baseUrl)
+	if err != nil {
+		sugar.Errorw("Invalid --base-url", "error", err)
 		return report.ExitFailure
 	}
 	if cardbackPath == "" {
@@ -179,7 +205,8 @@ func run() int {
 
 	ccCfg := &cardconjurer.Config{
 		Workers:            *workers,
-		BaseUrl:            *baseUrl,
+		BaseUrl:            baseURLValue,
+		Headless:           *headless,
 		InputArtworkFolder: *input,
 		OutputCardsFolder:  *output,
 		ProjectName:        projectName,

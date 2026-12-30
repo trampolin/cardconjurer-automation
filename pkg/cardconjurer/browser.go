@@ -20,8 +20,14 @@ func (w *worker) openBrowser(parentCtx context.Context) (context.Context, error)
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
 		chromedp.DisableGPU,
 		chromedp.UserDataDir(ws.profileDir),
-		chromedp.Flag("headless", false),
+		// DefaultExecAllocatorOptions already enables headless; this sets it explicitly.
+		chromedp.Flag("headless", w.config.Headless),
 	)
+	if w.config.Headless {
+		// Headless Chrome defaults to 800x600; use a desktop-sized viewport so
+		// the page layout matches the visible window.
+		opts = append(opts, chromedp.WindowSize(1920, 1080))
+	}
 
 	allocCtx, cancelAlloc := chromedp.NewExecAllocator(parentCtx, opts...)
 	taskCtx, cancelCtx := chromedp.NewContext(allocCtx, chromedp.WithLogf(w.logger.Infof))

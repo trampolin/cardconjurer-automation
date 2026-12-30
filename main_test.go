@@ -10,6 +10,45 @@ import (
 	"go.uber.org/zap"
 )
 
+func TestResolveBaseURL(t *testing.T) {
+	tests := []struct {
+		name    string
+		in      string
+		want    string
+		wantErr bool
+	}{
+		{"default", defaultBaseURL, defaultBaseURL, false},
+		{"empty", "", "", true},
+		{"whitespace only", "   ", "", true},
+		{"relative path", "/foo/bar", "", true},
+		{"ftp scheme", "ftp://cardconjurer.app/", "", true},
+		{"missing host", "https://", "", true},
+		{"no scheme", "cardconjurer.app", "", true},
+		{"valid http", "http://localhost:8080/", "http://localhost:8080/", false},
+		{"valid https", "https://cardconjurer.app/", "https://cardconjurer.app/", false},
+		{"trimmed", "  https://cardconjurer.app/\n", "https://cardconjurer.app/", false},
+		{"uppercase scheme", "HTTPS://cardconjurer.app/", "HTTPS://cardconjurer.app/", false},
+		{"userinfo port path query", "https://u:p@example.com:8443/a/b?x=1", "https://u:p@example.com:8443/a/b?x=1", false},
+		{"opaque http", "http:host", "", true},
+		{"empty host with path", "https:///path", "", true},
+		{"port only", "http://:8080/", "", true},
+		{"ipv6", "http://[::1]:8080/", "http://[::1]:8080/", false},
+		{"invalid port", "http://host:abc/", "", true},
+		{"control char", "http://exa\x7fmple.com/", "", true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := resolveBaseURL(tc.in)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
+			}
+			if got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestResolveCardback(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "back.png")

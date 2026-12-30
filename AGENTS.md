@@ -25,7 +25,9 @@ CSV -> `decklist_parser` -> card list (filtered by `--cards-filter`) -> `cardcon
 (N workers: import card -> add margin -> replace artwork -> remove set symbol -> download)
 -> output channel -> `mpc.Run` writes `<project>.xml` next to the CSV.
 
-CLI: `go run . --base-url https://cardconjurer.app/ [--workers 2] [--skip-existing] [--cards-filter "A,B"] path/to/deck.csv`
+CLI: `go run . [--base-url https://cardconjurer.app/] [--headless] [--workers 2] [--skip-existing] [--cards-filter "A,B"] [--cardback back.png] path/to/deck.csv`
+(`--base-url` defaults to `https://cardconjurer.app/` and must be an absolute http(s) URL;
+`--headless` defaults to false, i.e. a visible Chrome window.)
 
 ## Commands
 

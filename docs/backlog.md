@@ -7,7 +7,6 @@ that state of the code and may drift. Severity: H = high, M = medium, L = low.
 
 | # | Sev | Issue | Where |
 |---|---|---|---|
-| 10 | M | `--base-url` is required but not validated; headless is hard-coded off. | `main.go:31`, `browser.go:32` |
 | 11 | L | Import tab is clicked twice; empty `InputArtworkFolder` check is a no-op; artwork looked up by raw front name while outputs use the sanitized name; `’`->`'` replacement is dead code. | `load_card.go:15,22`, `visuals.go:84,101`, `card.go:31` |
 | 14 | L | Names with more than two faces (`A // B // C`, e.g. Unhinged's "Who // What // When // Where // Why") keep only the first two; later faces are dropped silently (pinned in `TestParseEdgeCases`). | `decklist_parser.go` (`strings.Split` on `" // "`) |
 | 17 | L | Project name is used unsanitized in output file names (`<project>_<stem>.png`); a project name with `/` or non-ASCII characters breaks or leaks into the path. | `pkg/common/naming.go` (`CardFileName`) |
@@ -25,6 +24,7 @@ that state of the code and may drift. Severity: H = high, M = medium, L = low.
 | 29 | L | `--skip-existing` re-imports every split/adventure/flip " // " card on each run to learn again that it has no back (no back file ever exists). One extra page import per such card per run. Could be cached (e.g. a marker file). | `pkg/cardconjurer/faces.go` (`planCard`) |
 | 30 | L | Cards with `NameBack` search the exact `"<front> // <back>"`. If the decklist's back name differs from Scryfall's (typo, flavor name), the import finds nothing and the card fails, where a front-only search would have found it. Consider a front-only fallback search when no printing matches. | `pkg/cardconjurer/page_helpers.go` (`importSearchName`), `load_card.go` |
 | 31 | L | Back-face pre-check: if the layout of the first printing option is unreadable, `loadCard` falls through to `selectFaceOption`, which for a one-option split/adventure card fails with a generic "cannot choose" error; return an explicit "layout unreadable" error instead. Also, comments on `errNotDoubleFaced` still say "returned by renderFace" (now from `loadCard`/`renderFaceInBrowser`). The pre-check itself was not run live (added after the last live run). | `pkg/cardconjurer/load_card.go:119-127`, `worker.go:150-165` |
+| 32 | L | The comment above `chromedp.Flag("headless", ...)` ("already enables headless; this sets it explicitly") is misleading: the flag overrides the default, and `hide-scrollbars`/`mute-audio` from the defaults stay on in both modes. `--headless` is verified only with 1 worker and 1 card (`TestIntegrationHeadless`), not with 2 workers or through the CLI. | `pkg/cardconjurer/browser.go:23` |
 
 ## Web UI
 
@@ -40,9 +40,10 @@ Status: scaffold only.
   generator defaults (`should create` only).
 - `npm run build` warns: initial bundle 505 kB exceeds the 500 kB budget (with only
   a scaffold). Revisit budget or lazy-load routes once real features land.
-- Prerequisite in the core: `CardConjurer` is one-shot with no job or progress concept,
-  depends on a visible Chrome window, and uses CWD-relative paths. (The `~/Downloads`
-  dependency is gone: each worker downloads into its own temp dir.)
+- Prerequisite in the core: `CardConjurer` is one-shot with no job or progress concept
+  and uses CWD-relative paths. (The `~/Downloads` dependency is gone: each worker
+  downloads into its own temp dir. Headless Chrome is available via
+  `Config.Headless` / `--headless`, verified live with 1 worker and 1 card only.)
 - Open decision: URL import from Moxfield/Archidekt (unofficial APIs) vs CSV upload only.
 
 ## Housekeeping
@@ -103,6 +104,10 @@ Status: scaffold only.
     `double_faced_token`, `reversible_card`, `battle`, into
     `<project>_<back>_<set>_<collector>.png`, with artwork `<artworks>/<back name>.png`.
     Skip-existing works per face.
+  Since #10 was fixed (2026-12-30), `cardconjurer-ui` should also say: `--base-url`
+  defaults to `https://cardconjurer.app/`; `--headless` (default off) sets
+  `Config.Headless`, which overrides chromedp's default headless flag and adds
+  `WindowSize(1920, 1080)` in headless mode only.
 - Agent config: `@playwright/mcp@latest` is unpinned (pin to a tested version).
   Unverified whether opencode's shell scanner treats `>` redirects as separate
   resources or strips `VAR=value` prefixes before matching. Config still uses V1

@@ -7,4 +7,6 @@ type Config struct {
 	OutputCardsFolder  string
 	ProjectName        string
 	SkipExistingCards  bool
+	// Headless runs Chrome without a visible window.
+	Headless bool
 }
