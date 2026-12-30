@@ -138,16 +138,11 @@ func run() int {
 	}
 	csvFile := flag.Arg(0)
 
-	projectName := strings.TrimSuffix(filepath.Base(csvFile), filepath.Ext(csvFile))
-	projectName = strings.ToLower(projectName)
-	projectName = strings.ReplaceAll(projectName, " ", "_")
-	var sanitized strings.Builder
-	for _, r := range projectName {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' {
-			sanitized.WriteRune(r)
-		}
+	csvBase := strings.TrimSuffix(filepath.Base(csvFile), filepath.Ext(csvFile))
+	projectName := common.SanitizeProjectName(csvBase)
+	if common.IsFallbackProjectName(csvBase) {
+		sugar.Warnw("Decklist file name has no usable letters or digits, using fallback project name", "file", csvBase, "project", projectName)
 	}
-	projectName = sanitized.String()
 
 	if *input == "" && csvFile != "" {
 		*input = filepath.Join(filepath.Dir(csvFile), "artworks")

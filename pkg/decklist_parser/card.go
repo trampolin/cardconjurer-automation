@@ -6,9 +6,11 @@ import (
 )
 
 type Card struct {
-	Count           int
-	Name            string
-	NameFront       string
+	Count     int
+	Name      string
+	NameFront string
+	// NameBack is the second face, or for cards with 3+ faces all faces after
+	// the first joined with " // ". Empty for single-faced cards.
 	NameBack        string
 	Set             string
 	CollectorNumber string

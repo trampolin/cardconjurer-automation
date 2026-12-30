@@ -47,7 +47,7 @@ func New(config *Config, logger *zap.SugaredLogger) *MPC {
 
 // XMLPath is the location of the order file.
 func (m *MPC) XMLPath() string {
-	return filepath.Join(m.config.ProjectPath, m.config.ProjectName+".xml")
+	return filepath.Join(m.config.ProjectPath, common.SanitizeProjectName(m.config.ProjectName)+".xml")
 }
 
 // Run consumes results until the channel is closed, then writes the XML order

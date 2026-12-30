@@ -3,7 +3,14 @@
 // Every record has exactly four columns: count, name, set, collector number.
 // The first record may be a header row; it is skipped if and only if its count
 // column is not an integer. Names containing commas must be quoted, and
-// double-faced cards are written as "Front // Back".
+// multi-face cards are written as "Front // Back". With more than two faces
+// ("Who // What // When"), the front is the first face and the back holds all
+// remaining faces joined with " // ", so the full name can be searched.
+//
+// Each face, the set and the collector number are trimmed. A row is rejected
+// (error with file name and line number) if a face name is empty, or if the
+// set or collector number is empty or has no letters or digits (see
+// common.SanitizeToken), because such rows would produce colliding file names.
 package decklist_parser
 
 import (
@@ -77,11 +84,32 @@ func (c *DecklistParser) Parse() ([]common.CardInfo, error) {
 		}
 
 		name := record[1]
-		names := strings.Split(name, " // ")
-		nameFront := strings.TrimSpace(names[0])
-		nameBack := ""
-		if len(names) > 1 {
-			nameBack = strings.TrimSpace(names[1])
+		faces := strings.Split(name, " // ")
+		for i := range faces {
+			faces[i] = strings.TrimSpace(faces[i])
+			if faces[i] == "" {
+				if len(faces) == 1 {
+					return nil, fmt.Errorf("decklist %q line %d: empty card name", c.filename, line)
+				}
+				return nil, fmt.Errorf("decklist %q line %d: empty face %d in name %q", c.filename, line, i+1, name)
+			}
+		}
+		nameFront := faces[0]
+		nameBack := strings.Join(faces[1:], " // ")
+
+		set := strings.TrimSpace(record[2])
+		collector := strings.TrimSpace(record[3])
+		if set == "" {
+			return nil, fmt.Errorf("decklist %q line %d: empty set", c.filename, line)
+		}
+		if collector == "" {
+			return nil, fmt.Errorf("decklist %q line %d: empty collector number", c.filename, line)
+		}
+		if common.SanitizeToken(set) == "" {
+			return nil, fmt.Errorf("decklist %q line %d: set %q has no letters or digits", c.filename, line, set)
+		}
+		if common.SanitizeToken(collector) == "" {
+			return nil, fmt.Errorf("decklist %q line %d: collector number %q has no letters or digits", c.filename, line, collector)
 		}
 
 		decklist = append(decklist, &Card{
@@ -89,8 +117,8 @@ func (c *DecklistParser) Parse() ([]common.CardInfo, error) {
 			Name:            name,
 			NameFront:       nameFront,
 			NameBack:        nameBack,
-			Set:             record[2],
-			CollectorNumber: record[3],
+			Set:             set,
+			CollectorNumber: collector,
 		})
 	}
 

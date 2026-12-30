@@ -7,9 +7,6 @@ that state of the code and may drift. Severity: H = high, M = medium, L = low.
 
 | # | Sev | Issue | Where |
 |---|---|---|---|
-| 14 | L | Names with more than two faces (`A // B // C`, e.g. Unhinged's "Who // What // When // Where // Why") keep only the first two; later faces are dropped silently (pinned in `TestParseEdgeCases`). | `decklist_parser.go` (`strings.Split` on `" // "`) |
-| 17 | L | Project name is used unsanitized in output file names (`<project>_<stem>.png`); a project name with `/` or non-ASCII characters breaks or leaks into the path. | `pkg/common/naming.go` (`CardFileName`) |
-| 19 | L | `CardStem` skips empty parts, so a row with an empty set code can collide with another card (`"A B C","","1"` and `"A B","C","1"` both give `a_b_c_1`); an all-empty card gives `<project>_.png` (pinned in `TestCardStemEmptyEverything`). Reject empty set/collector in the parser or use a placeholder. | `pkg/common/naming.go` (`CardStem`), `pkg/decklist_parser` |
 | 20 | M | Ctrl+C handling (#8 fix) is unit-tested with fake processors only. Not verified with real Chrome: that a graceful stop lets the in-flight card finish and a hard stop (second Ctrl+C) aborts chromedp, closes Chrome and removes the worker temp dir without hanging in `cancelAlloc`. Needs a manual run by the human (agents cannot send signals). | `main.go`, `pkg/cardconjurer/cardconjurer.go`, `workspace.go` |
 | 21 | L | `handleCard` swaps `w.logger` for a per-card logger and restores it in a defer (mutable shared field); pass a local logger instead. | `pkg/cardconjurer/worker.go` (`handleCard`) |
 | 22 | L | `main_test.go` one-signal test waits for `stops` in a busy loop without a deadline; a regression in `watchSignals` would hang until the `go test` timeout instead of failing after 5 s. | `main_test.go:56-79` |
@@ -19,10 +16,12 @@ that state of the code and may drift. Severity: H = high, M = medium, L = low.
 | 26 | M | CardConjurer's import searches Scryfall with `q=name=<input>` (substring match, `unique=prints`, `order=released`) and keeps only the first result page (175 cards). A single-faced card whose name is part of many other names (e.g. `Island`, `Fire`) can miss older printings and fail with `ErrPrintingNotFound`. Cards with `NameBack` search `"<front> // <back>"` since #7 and are not affected. Possible fix: search with an exact-name query (e.g. `!"<name>"`) if CardConjurer passes it through, or pick the printing from Scryfall directly. | `pkg/cardconjurer/load_card.go`, `page_helpers.go` (`importSearchName`) |
 | 27 | L | `--skip-existing`: when both face files of a " // " card already exist, the back is trusted from disk (`HasBack=true`, Info log) without checking the layout. A stray back PNG for a split/adventure card would be put in `<backs>`. | `pkg/cardconjurer/faces.go` (`planCard`), `worker.go` |
 | 28 | L | MPC golden files contain `/abs/cards/...` built with `filepath.Join`; the tests would fail on Windows. | `pkg/mpc/testdata`, `xml_order_test.go` |
-| 29 | L | `--skip-existing` re-imports every split/adventure/flip " // " card on each run to learn again that it has no back (no back file ever exists). One extra page import per such card per run. Could be cached (e.g. a marker file). | `pkg/cardconjurer/faces.go` (`planCard`) |
+| 29 | L | `--skip-existing` re-imports every split/adventure/flip " // " card (including 3+ face names since #14) on each run to learn again that it has no back (no back file ever exists). One extra page import per such card per run. Could be cached (e.g. a marker file). | `pkg/cardconjurer/faces.go` (`planCard`), `worker.go:109-117` |
 | 30 | L | Cards with `NameBack` search the exact `"<front> // <back>"`. If the decklist's back name differs from Scryfall's (typo, flavor name), the import finds nothing and the card fails, where a front-only search would have found it. Consider a front-only fallback search when no printing matches. | `pkg/cardconjurer/page_helpers.go` (`importSearchName`), `load_card.go` |
 | 31 | L | Back-face pre-check: if the layout of the first printing option is unreadable, `loadCard` falls through to `selectFaceOption`, which for a one-option split/adventure card fails with a generic "cannot choose" error; return an explicit "layout unreadable" error instead. Also, comments on `errNotDoubleFaced` still say "returned by renderFace" (now from `loadCard`/`renderFaceInBrowser`). The pre-check itself was not run live (added after the last live run). | `pkg/cardconjurer/load_card.go:119-127`, `worker.go:150-165` |
 | 32 | L | The comment above `chromedp.Flag("headless", ...)` ("already enables headless; this sets it explicitly") is misleading: the flag overrides the default, and `hide-scrollbars`/`mute-audio` from the defaults stay on in both modes. `--headless` is verified only with 1 worker and 1 card (`TestIntegrationHeadless`), not with 2 workers or through the CLI. | `pkg/cardconjurer/browser.go:23` |
+| 33 | L | Names with 3+ faces (#14 fix) search CardConjurer with the full name (e.g. `Who // What // When // Where // Why`). Unit-tested only; not verified live that CardConjurer/Scryfall finds the printing and that `selectFaceOption` picks the first face. | `pkg/decklist_parser`, `pkg/cardconjurer/page_helpers.go` (`importSearchName`) |
+| 34 | L | `SanitizeToken` drops punctuation, so distinct collector numbers such as `12` and `1-2` (or `1a` and `1-a`), and The List's `DOM-130` style numbers vs. `dom130`, give the same `CardStem`; the later card overwrites the earlier file. Pinned in `TestStemCollisionOnPunctuatedCollector`. Map `-` to a kept character or reject duplicate stems in the parser. Also `SanitizeProjectName` drops `.` and `/` instead of mapping them to `_` (`My Deck/../x` gives `my_deckx`); safe but can merge names. `Card.Name` keeps the raw untrimmed column (display only, `GetFullName`). | `pkg/common/naming.go` (`SanitizeToken`), `pkg/decklist_parser` |
 
 ## Web UI
 
@@ -65,7 +64,13 @@ Status: scaffold only.
   expected; rows whose first column is not an integer are skipped"). Since #12 was
   fixed: optional header in the first row only, UTF-8 BOM stripped, later bad counts
   or counts < 1 fail with file and line number. Agents cannot edit skills; update by
-  hand.
+  hand. Since #14/#19 were fixed (2026-12-30), the skill should also say: name, set and
+  collector are trimmed; an empty name, face, set or collector (or a set/collector
+  that `common.SanitizeToken` reduces to empty, e.g. `-`) fails with file and line;
+  names with 3+ faces are accepted (`NameFront` = first face, `NameBack` = remaining
+  faces joined with `" // "`, so CardConjurer searches the full name; all such cards
+  are split cards and render front only). The project name is
+  `common.SanitizeProjectName(<csv stem>)` (transliterated, fallback `project`).
 - Skills `cardconjurer-ui` and `mpc-autofill-xml` are outdated since #1-#3 were fixed
   (2026-12-30). Update by hand: downloads now use
   `browser.SetDownloadBehavior(AllowAndName).WithDownloadPath(<tmp>/cardconjurer-workerN-*/downloads).WithEventsEnabled(true)`;

@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+func TestImportSearchNameThreePlusFaces(t *testing.T) {
+	got := importSearchName("Who", "What // When // Where // Why")
+	if want := "Who // What // When // Where // Why"; got != want {
+		t.Errorf("importSearchName = %q, want %q", got, want)
+	}
+}
+
 func TestSelectFaceOptionPrintingMatch(t *testing.T) {
 	opts := []importOption{
 		{"Lightning Bolt (M10 #146)", "0"},

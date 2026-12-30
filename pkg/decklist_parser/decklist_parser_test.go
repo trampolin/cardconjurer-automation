@@ -95,6 +95,16 @@ func TestParseErrors(t *testing.T) {
 		{"zero count later", "1,Island,lea,1\n0,Swamp,lea,2\n", []string{"line 2"}},
 		{"negative count", "-2,Island,lea,1\n", []string{"line 1", "at least 1", "got -2"}},
 		{"BOM header then bad count", "\ufeffcount,name,set,number\n1,Island,lea,1\nx,Swamp,lea,2\n", []string{"line 3", `"x"`}},
+		{"empty name", "1,,lea,1\n", []string{"deck.csv", "line 1", "empty card name"}},
+		{"blank name", "1,   ,lea,1\n", []string{"line 1", "empty card name"}},
+		{"empty back face", "1,A // ,lea,1\n", []string{"line 1", "empty face 2"}},
+		{"empty front face", "1, // B,lea,1\n", []string{"line 1", "empty face 1"}},
+		{"empty middle face", "1,Ok,lea,1\n1,A //  // C,lea,1\n", []string{"line 2", "empty face 2"}},
+		{"empty set", "1,Island,,1\n", []string{"deck.csv", "line 1", "empty set"}},
+		{"whitespace set", "1,Island,   ,1\n", []string{"line 1", "empty set"}},
+		{"empty collector", "1,Island,lea,\n", []string{"deck.csv", "line 1", "empty collector"}},
+		{"set sanitizes empty", "1,Island,-,1\n", []string{"line 1", "set"}},
+		{"collector sanitizes empty", "1,Island,lea,-\n", []string{"line 1", "collector"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -179,9 +189,32 @@ func TestParseEdgeCases(t *testing.T) {
 		if err != nil || len(cards) != 1 {
 			t.Fatalf("got %v, %v", cards, err)
 		}
-		// Pins current behavior: third face is ignored; see docs/backlog.md #14.
-		if cards[0].GetNameFront() != "A" || cards[0].GetNameBack() != "B" {
+		if cards[0].GetNameFront() != "A" || cards[0].GetNameBack() != "B // C" {
 			t.Errorf("front=%q back=%q", cards[0].GetNameFront(), cards[0].GetNameBack())
+		}
+	})
+	t.Run("five faces", func(t *testing.T) {
+		cards, err := parse(t, "1,Who // What // When // Where // Why,unh,1\n")
+		if err != nil || len(cards) != 1 {
+			t.Fatalf("got %v, %v", cards, err)
+		}
+		if cards[0].GetNameFront() != "Who" || cards[0].GetNameBack() != "What // When // Where // Why" {
+			t.Errorf("front=%q back=%q", cards[0].GetNameFront(), cards[0].GetNameBack())
+		}
+	})
+	t.Run("set and collector trimmed", func(t *testing.T) {
+		cards, err := parse(t, "1,Island, lea , 12 \n")
+		if err != nil || len(cards) != 1 {
+			t.Fatalf("got %v, %v", cards, err)
+		}
+		if cards[0].GetSet() != "lea" || cards[0].GetCollectorNumber() != "12" {
+			t.Errorf("set=%q collector=%q", cards[0].GetSet(), cards[0].GetCollectorNumber())
+		}
+	})
+	t.Run("non-latin name allowed", func(t *testing.T) {
+		cards, err := parse(t, "1,稲妻,m21,5\n")
+		if err != nil || len(cards) != 1 {
+			t.Errorf("got %v, %v", cards, err)
 		}
 	})
 	t.Run("multi-line quoted field line number", func(t *testing.T) {

@@ -46,6 +46,30 @@ func TestRunKeepsReceivedOrder(t *testing.T) {
 	}
 }
 
+// A project name with path characters or non-ASCII letters is sanitized, so the
+// XML always lands directly in ProjectPath under a non-hidden name.
+func TestRunSanitizesProjectNameInXMLPath(t *testing.T) {
+	tests := []struct{ project, file string }{
+		{"My Deck", "my_deck.xml"},
+		{"../evil", "evil.xml"},
+		{"日本", "project.xml"},
+		{"", "project.xml"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.project, func(t *testing.T) {
+			dir := t.TempDir()
+			m := New(&Config{ProjectPath: dir, ProjectName: tc.project}, zap.NewNop().Sugar())
+			if _, err := m.Run(resultsChan(report.Result{Card: sampleCards()[0], Status: report.StatusRendered})); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(filepath.Join(dir, tc.file)); err != nil {
+				entries, _ := os.ReadDir(dir)
+				t.Errorf("want %s: %v (dir: %v)", tc.file, err, entries)
+			}
+		})
+	}
+}
+
 // An existing XML is replaced by the new one and no temp files stay behind.
 func TestRunReplacesExistingXML(t *testing.T) {
 	dir := t.TempDir()

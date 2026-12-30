@@ -122,16 +122,36 @@ func CardStemBack(c CardInfo) string {
 	return stem
 }
 
+// SanitizeProjectName turns a project name (usually the decklist file name
+// without extension) into a safe file name prefix. It applies SanitizeName, so
+// the result never contains a path separator, and falls back to "project" if
+// nothing is left. It is idempotent.
+func SanitizeProjectName(name string) string {
+	if s := SanitizeName(name); s != "" {
+		return s
+	}
+	return fallbackProjectName
+}
+
+// fallbackProjectName is used when a project name sanitizes to nothing.
+const fallbackProjectName = "project"
+
+// IsFallbackProjectName reports whether name sanitizes to empty, i.e.
+// SanitizeProjectName would return the fallback for it.
+func IsFallbackProjectName(name string) bool {
+	return SanitizeName(name) == ""
+}
+
 // CardFileName returns "<project>_<stem>.png", the rendered card file name and
-// the MPC <name>.
+// the MPC <name>. The project is passed through SanitizeProjectName.
 func CardFileName(project string, c CardInfo) string {
-	return project + "_" + CardStem(c) + ".png"
+	return SanitizeProjectName(project) + "_" + CardStem(c) + ".png"
 }
 
 // CardFileNameBack returns "<project>_<back stem>.png", the file name of the
 // back face of a double-faced card.
 func CardFileNameBack(project string, c CardInfo) string {
-	return project + "_" + CardStemBack(c) + ".png"
+	return SanitizeProjectName(project) + "_" + CardStemBack(c) + ".png"
 }
 
 // doubleFacedLayouts are the Scryfall layouts whose faces are two physical

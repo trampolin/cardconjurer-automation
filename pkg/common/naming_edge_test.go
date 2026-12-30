@@ -98,7 +98,8 @@ func TestCardStemEmptyEverything(t *testing.T) {
 			t.Errorf("bad stem %q for %+v", s, c)
 		}
 	}
-	// Documents current behaviour: file name degenerates to "p_.png".
+	// The decklist parser rejects rows that would reach this state (empty name,
+	// set or collector); the function itself still degenerates to "p_.png".
 	if got := CardFileName("p", fakeCard{"", "", ""}); got != "p_.png" {
 		t.Errorf("file name = %q", got)
 	}
