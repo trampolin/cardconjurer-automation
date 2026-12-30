@@ -43,6 +43,7 @@ permission:
     "go mod download *": allow
     "go build ./...": allow
     "go vet ./...": allow
+    "go vet -tags integration ./...": allow
     "go test *": allow
     "go test *-tags*": ask
     "gofmt -l *": allow
@@ -99,7 +100,7 @@ You may run only these commands, from the repo root, using the workdir parameter
 - `go version`, `go env [VAR...]`, `go list ...`, `go doc <pkg>[.<sym>]` (not
   `-http`), `go mod why ...`, `go mod graph`
 - `go mod tidy`, `go mod download` (network: they fetch modules into the module cache)
-- `go build ./...`, `go vet ./...` (exactly these forms; never `go build` without
+- `go build ./...`, `go vet ./...`, `go vet -tags integration ./...` (exactly these forms; never `go build` without
   `./...`, it overwrites the binary in the repo root)
 - `go test <packages>` with `-run`, `-race`, `-count`, `-v`, `-short`, `-timeout`.
   Flags that write files, change the build or run other programs are denied
@@ -154,6 +155,7 @@ Run and make sure all pass:
 - `go build ./...`
 - `go vet ./...`
 - `go test ./...`
+- `go vet -tags integration ./...` after `go vet ./...`
 
 ## Report format
 

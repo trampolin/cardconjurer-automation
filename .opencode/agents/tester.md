@@ -32,6 +32,7 @@ permission:
     "git *$*": deny
     "go build ./...": allow
     "go vet ./...": allow
+    "go vet -tags integration ./...": allow
     "go test *": allow
     "go test *-tags*": ask
     "CC_BASE_URL=*": ask
@@ -87,7 +88,7 @@ You may run only these commands, using the workdir parameter (never `cd`):
 Repo root:
 - `ls`, `ls <path>`
 - `git status`, `git diff`, `git log` (read-only flags; never `--output`)
-- `go build ./...`, `go vet ./...` (exactly these forms)
+- `go build ./...`, `go vet ./...`, `go vet -tags integration ./...` (exactly these forms)
 - `go test <packages>` with `-run`, `-race`, `-count`, `-v`, `-short`, `-timeout`.
   Flags that write files, change the build or run other programs are denied
   (`-o`, `-c`, `-*profile`, `-trace`, `-exec`, `-toolexec`, `-ldflags`, `-gcflags`,
@@ -118,6 +119,7 @@ Repo root:
 - `go build ./...`
 - `go vet ./...`
 - `go test ./...` (add `-race` when concurrency code changed: `go test -race ./...`)
+- `go vet -tags integration ./...` after `go vet ./...`
 
 `frontend/` (only if frontend files changed, or when asked for a full run):
 - `npm run build`

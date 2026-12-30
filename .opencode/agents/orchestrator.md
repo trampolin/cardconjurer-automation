@@ -25,6 +25,7 @@ permission:
     "git *$*": deny
     "go build ./...": allow
     "go vet ./...": allow
+    "go vet -tags integration ./...": allow
     "go test ./...": allow
     "gofmt -l .": allow
   task:
@@ -65,7 +66,7 @@ You may run only these commands, from the repo root, using the workdir parameter
 - `ls`, `ls <path>`
 - `git status`, `git diff`, `git log`, `git show`, `git ls-files` (any read-only flags,
   e.g. `git diff --stat`; never `--output`)
-- `go build ./...`, `go vet ./...`, `go test ./...`, `gofmt -l .` (exactly these forms)
+- `go build ./...`, `go vet ./...`, `go vet -tags integration ./...`, `go test ./...`, `gofmt -l .` (exactly these forms)
 
 Use the Read, Grep and Glob tools instead of `cat`, `head`, `tail`, `grep` or `find`.
 Everything else is denied by configuration. Do not retry with variants, pipes or

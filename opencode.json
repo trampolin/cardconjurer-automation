@@ -77,6 +77,7 @@
       "go vet ./...": "allow",
       "go test *": "allow",
       "go test *-tags*": "ask",
+      "go vet -tags integration ./...": "allow",
       "go test *-exec*": "deny",
       "go *-toolexec*": "deny",
       "go test *-o*": "deny",

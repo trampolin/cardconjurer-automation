@@ -34,6 +34,8 @@ Backend (repo root):
 - Vet: `go vet ./...`
 - Format check: `gofmt -l .` (must print nothing)
 - Unit tests: `go test ./...`
+- Integration compile check (no browser, no network; type-checks `//go:build integration`
+  files without running them): `go vet -tags integration ./...`
 - Integration tests (open real Chrome, hit the live site, opt-in only):
   `CC_BASE_URL=https://cardconjurer.app/ go test -tags integration ./...`
 
@@ -63,7 +65,8 @@ needed command is missing, report it instead of working around it.
 
 ## Definition of done
 
-1. `go build ./...`, `go vet ./...`, `gofmt -l .` clean, `go test ./...` green.
+1. `go build ./...`, `go vet ./...`, `go vet -tags integration ./...`, `gofmt -l .` clean,
+   `go test ./...` green.
 2. If `frontend/` changed: `npm run build` and the headless unit tests pass.
 3. New behavior has tests; fixed bugs have a regression test where practical.
 4. `docs/api.md` updated in the same change if the API changed.

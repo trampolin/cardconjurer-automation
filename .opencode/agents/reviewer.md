@@ -22,6 +22,7 @@ permission:
     "git *$*": deny
     "go build ./...": allow
     "go vet ./...": allow
+    "go vet -tags integration ./...": allow
     "gofmt -l *": allow
     "gofmt -d *": allow
     "gofmt *-w*": deny
@@ -39,7 +40,7 @@ You may run only these commands, from the repo root (never `cd`):
 
 - `git status`, `git diff`, `git log`, `git show`, `git blame`, `git ls-files`
   (read-only flags such as `--stat`, `--cached`, `--name-only`; never `--output`)
-- `go build ./...`, `go vet ./...` (exactly these forms)
+- `go build ./...`, `go vet ./...`, `go vet -tags integration ./...` (exactly these forms)
 - `gofmt -l <paths>`, `gofmt -d <paths>` (never `-w`)
 
 Use the Read, Grep and Glob tools to read files, list directories and search; do not
