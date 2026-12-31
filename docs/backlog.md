@@ -3,6 +3,38 @@
 Known issues found in the initial project review (2026-12-01). Line numbers refer to
 that state of the code and may drift. Severity: H = high, M = medium, L = low.
 
+## Direction change (2026-12-31)
+
+The chromedp automation of cardconjurer.app is being replaced by a native Go renderer
+for the 7th edition frame, then print-ready PDF sheets. See `docs/design-renderer.md`
+for decisions and phases.
+
+| Phase | Status |
+|---|---|
+| 0. Setup: CardConjurer assets in `pkg/render/assets/`, reference JS in `docs/reference/cardconjurer/` | done |
+| 1. Spike `pkg/render` with golden images | done (2026-12-31), review fix rounds 1-2 applied |
+| 2. Scryfall client, art fallback, CLI wiring | not started |
+| 3. Remove `pkg/cardconjurer`, chromedp, `--base-url`, `--headless` | not started |
+| 4. Fidelity iterations | not started |
+| 5. PDF sheets (`pkg/sheet`) | not started |
+| 6. More layouts (DFC, split, adventure, hybrid, planeswalker, set symbol) | not started |
+
+All items in "Core pipeline (Go)" below except #28 and #34 are about the chromedp
+automation and become obsolete in phase 3; they are not worth fixing any more.
+
+## Renderer (`pkg/render`)
+
+| # | Sev | Issue | Where |
+|---|---|---|---|
+| 38 | L | Basic-land detection checks the words before the separator only when there is no separator: `Basic Legendary Land — Forest` counts as basic (no real card has this). `Basic Land — ` with an empty subtype is not basic. Matching is case-sensitive (fine for Scryfall data). | `pkg/render/basic.go:29-57` |
+| 39 | L | Two-color land rules box uses a soft 40-60% ramp because CardConjurer's `maskRightHalf.png` was not copied. Accepted by the user; revisit only if a hard split is wanted. | `pkg/render` (right-half mask) |
+| 40 | L | Old-style tap symbol is drawn at the modern symbol's size and looks small in rules text (Prodigal Sorcerer golden). Ask the user after the first real-art review. | `pkg/render/draw.go`, `richtext.go` |
+| 41 | L | Artist line was moved to y=1888/2100, size 0.023 (CardConjurer: 1908/2100, 0.0267) to avoid touching the bottom line; both lines still sit very close. | `pkg/render/geometry.go` |
+| 42 | L | `WithDarkTextOnWhite` affects frame letter `w` only. Artifact (`a`, light grey) cards probably have the same readability problem in print; consider extending the option when artifacts are reviewed. | `pkg/render/render.go`, `card.go` |
+| 43 | L | Unused land frame variants (`lAlliances`, `lMirage`, ...) are embedded and add to the binary size. Keep if a land-style option is planned, otherwise drop from `go:embed`. | `pkg/render/assets.go` |
+| 44 | L | No `Warm()`/preload for the asset caches; the first card of each frame pays the decode/rasterize cost. Consider for the phase-2 worker pool. | `pkg/render/assets.go` |
+| 45 | L | `rasterizeEvenOddSymbol` only supports the embedded `old/*.svg` structure (first fill color, `fill:rgb()` in style, self-closing `<circle>`). Documented; extend if more old-style symbols are added. | `pkg/render/assets.go` |
+
 ## Core pipeline (Go)
 
 | # | Sev | Issue | Where |

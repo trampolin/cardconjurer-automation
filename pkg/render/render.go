@@ -1,0 +1,276 @@
+package render
+
+import (
+	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"math"
+	"strings"
+
+	xdraw "golang.org/x/image/draw"
+)
+
+// Renderer draws cards. It is safe for concurrent use; decoded frames and rasterized
+// masks are cached and shared.
+type Renderer struct {
+	a *assets
+}
+
+// New returns a Renderer.
+func New() *Renderer { return &Renderer{a: newAssets()} }
+
+var defaultRenderer = New()
+
+// Render draws c with art using a shared default Renderer. See Renderer.Render.
+func Render(c Card, art image.Image, opts ...Option) (*image.RGBA, error) {
+	return defaultRenderer.Render(c, art, opts...)
+}
+
+// Render draws the card with MPC bleed (0.12 in per side) and returns the image.
+// art may be nil; the art box is then filled with a neutral color. The card is drawn at
+// the native resolution of the frame PNGs (1500 x 2100, i.e. 600 DPI, so the result is
+// 1644 x 2244 pixels). Unsupported input returns an error wrapping ErrUnsupported,
+// ErrInvalidCard or ErrTextOverflow.
+func (r *Renderer) Render(c Card, art image.Image, opts ...Option) (*image.RGBA, error) {
+	o := options{artFill: color.NRGBA{0x30, 0x30, 0x30, 0xff}}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&o)
+		}
+	}
+	if strings.TrimSpace(c.Name) == "" {
+		return nil, fmt.Errorf("card has no name: %w", ErrInvalidCard)
+	}
+	if strings.TrimSpace(c.TypeLine) == "" {
+		return nil, fmt.Errorf("card %q has no type line: %w", c.Name, ErrInvalidCard)
+	}
+
+	spec, err := selectFrame(c)
+	if err != nil {
+		return nil, fmt.Errorf("card %q: %w", c.Name, err)
+	}
+	basicSym, isBasic := basicLandSymbol(c.TypeLine)
+	text, err := buildTexts(c, o, spec, isBasic)
+	if err != nil {
+		return nil, fmt.Errorf("card %q: %w", c.Name, err)
+	}
+
+	layers := spec.layers()
+	cw, ch := cardPxW, cardPxH
+	frames := make([]*image.RGBA, len(layers))
+	for i, l := range layers {
+		if frames[i], err = r.a.frame(l.File, cw, ch); err != nil {
+			return nil, fmt.Errorf("card %q: %w", c.Name, err)
+		}
+	}
+
+	card := image.NewRGBA(image.Rect(0, 0, cw, ch))
+	draw.Draw(card, card.Bounds(), image.Black, image.Point{}, draw.Src)
+	drawArt(card, art, artBox.rect(cw, ch), o.artFill)
+
+	for i, l := range layers {
+		m, err := r.a.mask(l.Mask, cw, ch)
+		if err != nil {
+			return nil, fmt.Errorf("card %q: %w", c.Name, err)
+		}
+		compositeLayer(card, frames[i], m, l.RightHalf)
+	}
+
+	e, err := newEnv(r.a, cw, ch, o.modernTap)
+	if err != nil {
+		return nil, fmt.Errorf("card %q: %w", c.Name, err)
+	}
+	if isBasic {
+		if err := r.drawBasicSymbol(card, basicSymbolFile(basicSym, o.oldBasicSymbol)); err != nil {
+			return nil, fmt.Errorf("card %q: %w", c.Name, err)
+		}
+	}
+	for _, t := range text {
+		if err := e.drawField(card, t.style, t.paras); err != nil {
+			return nil, fmt.Errorf("card %q: %w", c.Name, err)
+		}
+	}
+
+	bx, by := bleedPx(cw, ch)
+	out := image.NewRGBA(image.Rect(0, 0, cw+2*bx, ch+2*by))
+	draw.Draw(out, out.Bounds(), image.Black, image.Point{}, draw.Src)
+	draw.Draw(out, image.Rect(bx, by, bx+cw, by+ch), card, card.Bounds().Min, draw.Src)
+	return out, nil
+}
+
+// drawBasicSymbol draws the big mana symbol of a basic land centered in the watermark
+// box, scaled to fit while keeping its aspect ratio (the symbols are square).
+func (r *Renderer) drawBasicSymbol(dst *image.RGBA, file string) error {
+	b := basicWatermarkBox.px(cardPxW, cardPxH)
+	side := int(math.Round(math.Min(b.w, b.h)))
+	x := int(math.Round(b.x + (b.w-float64(side))/2))
+	y := int(math.Round(b.y + (b.h-float64(side))/2))
+	img, err := r.a.symbol(file, side, side)
+	if err != nil {
+		return err
+	}
+	draw.Draw(dst, image.Rect(x, y, x+side, y+side), img, image.Point{}, draw.Over)
+	return nil
+}
+
+type fieldText struct {
+	style fieldStyle
+	paras []paragraph
+}
+
+var (
+	white = color.NRGBA{0xff, 0xff, 0xff, 0xff}
+	black = color.NRGBA{0, 0, 0, 0xff}
+)
+
+// buildTexts tokenizes every text field of the card. Doing this before any drawing
+// makes unsupported input fail early.
+func buildTexts(c Card, o options, spec frameSpec, basic bool) ([]fieldText, error) {
+	// Light text with a shadow like the original frame, or black text without shadow on
+	// white frames when requested.
+	light := color.Color(white)
+	shade := 1.0
+	if o.darkTextOnWhite && spec.Frame == "w" {
+		light, shade = black, 0
+	}
+	one := func(text string, italic bool) ([]paragraph, error) {
+		segs, err := tokenizeInline(text, italic)
+		if err != nil {
+			return nil, err
+		}
+		return []paragraph{{Segs: segs}}, nil
+	}
+	var out []fieldText
+	add := func(st fieldStyle, paras []paragraph) {
+		st.shadowX *= shade
+		st.shadowY *= shade
+		out = append(out, fieldText{st, paras})
+	}
+
+	if cost := strings.TrimSpace(c.ManaCost); cost != "" {
+		segs, err := parseManaCost(cost)
+		if err != nil {
+			return nil, err
+		}
+		add(fieldStyle{box: manaBox, size: manaSize, font: fontPlantin, color: black,
+			align: alignRight, oneLine: true}, []paragraph{{Segs: segs}})
+	}
+
+	title, err := one(curlyQuotes(c.Name), false)
+	if err != nil {
+		return nil, err
+	}
+	add(fieldStyle{box: titleBox, size: titleSize, font: fontGoudy, color: light,
+		shadowX: 0.002, shadowY: 0.0015, oneLine: true}, title)
+
+	typ, err := one(curlyQuotes(c.TypeLine), false)
+	if err != nil {
+		return nil, err
+	}
+	add(fieldStyle{box: typeBox, size: typeSize, font: fontPlantin, color: light,
+		shadowX: 0.002, shadowY: 0.0015, oneLine: true}, typ)
+
+	// Basic lands show a big mana symbol (drawn by Render) instead of rules text.
+	if !basic {
+		rules, err := buildRulesParagraphs(c.OracleText, c.FlavorText)
+		if err != nil {
+			return nil, err
+		}
+		if len(rules) > 0 {
+			add(fieldStyle{box: rulesBox, size: rulesSize, font: fontPlantin, color: black}, rules)
+		}
+	}
+
+	if c.Power != "" && c.Toughness != "" {
+		pt, err := one(c.Power+"/"+c.Toughness, false)
+		if err != nil {
+			return nil, err
+		}
+		add(fieldStyle{box: ptBox, size: ptSize, font: fontPlantin, color: light,
+			shadowX: 0.002, shadowY: 0.0015, align: alignCenter, oneLine: true}, pt)
+	}
+
+	if artist := strings.TrimSpace(c.Artist); artist != "" {
+		p, err := one("Illus. "+artist, false)
+		if err != nil {
+			return nil, err
+		}
+		add(fieldStyle{box: artistBox, size: artistSize, font: fontPlantin, color: light,
+			shadowX: 0.0021, shadowY: 0.0015, align: alignCenter, oneLine: true}, p)
+	}
+
+	if !o.noBottomLine {
+		line := strings.TrimSpace(c.BottomLine)
+		if line == "" {
+			line = DefaultBottomLine
+		}
+		p, err := one(line, false)
+		if err != nil {
+			return nil, err
+		}
+		add(fieldStyle{box: bottomBox, size: bottomSize, font: fontPlantin, color: light,
+			shadowX: 0.0014, shadowY: 0.001, align: alignCenter, oneLine: true}, p)
+	}
+	return out, nil
+}
+
+// drawArt scales art to cover the art box (centered crop) or fills the box.
+func drawArt(dst *image.RGBA, art image.Image, box image.Rectangle, fill color.Color) {
+	if art == nil || art.Bounds().Empty() {
+		if fill == nil {
+			fill = color.NRGBA{0x30, 0x30, 0x30, 0xff}
+		}
+		draw.Draw(dst, box, image.NewUniform(fill), image.Point{}, draw.Src)
+		return
+	}
+	sb := art.Bounds()
+	crop := coverRect(sb.Dx(), sb.Dy(), box.Dx(), box.Dy()).Add(sb.Min)
+	xdraw.CatmullRom.Scale(dst, box, art, crop, xdraw.Src, nil)
+}
+
+// compositeLayer draws src through the mask (alpha 0-255 per pixel) over dst. With
+// rightHalf the mask fades in over the middle of the card (a soft stand-in for
+// CardConjurer's maskRightHalf.png, which is not part of our assets).
+func compositeLayer(dst, src *image.RGBA, mask []uint8, rightHalf bool) {
+	w, h := dst.Bounds().Dx(), dst.Bounds().Dy()
+	var ramp []uint8
+	if rightHalf {
+		ramp = rightHalfRamp(w)
+	}
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			m := uint32(mask[y*w+x])
+			if rightHalf {
+				m = (m*uint32(ramp[x]) + 127) / 255
+			}
+			if m == 0 {
+				continue
+			}
+			si := src.PixOffset(x, y)
+			di := dst.PixOffset(x, y)
+			sp := src.Pix[si : si+4 : si+4]
+			dp := dst.Pix[di : di+4 : di+4]
+			sa := (uint32(sp[3])*m + 127) / 255
+			inv := 255 - sa
+			for k := 0; k < 3; k++ {
+				s := (uint32(sp[k])*m + 127) / 255
+				dp[k] = uint8(min(255, s+(uint32(dp[k])*inv+127)/255))
+			}
+			dp[3] = 255
+		}
+	}
+}
+
+// rightHalfRamp returns per-column alpha: 0 left of 40% of the width, 255 right of 60%,
+// linear in between.
+func rightHalfRamp(w int) []uint8 {
+	ramp := make([]uint8, w)
+	lo, hi := 0.4*float64(w), 0.6*float64(w)
+	for x := range ramp {
+		t := (float64(x) + 0.5 - lo) / (hi - lo)
+		t = max(0, min(1, t))
+		ramp[x] = uint8(t*255 + 0.5)
+	}
+	return ramp
+}

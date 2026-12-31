@@ -1,0 +1,117 @@
+package render
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// frameSpec names the frame PNG (file stem, e.g. "g", "wl") used for each layer.
+// It mirrors the result of CardConjurer's cardFrameProperties(..., 'Seventh')
+// (creator-23.js:577).
+type frameSpec struct {
+	Frame      string // frame and border layers
+	Pinline    string // pinline and textbox trim layers
+	Rules      string // rules box layer
+	RulesRight string // rules box layer for the right half (two-color lands), or ""
+}
+
+// layer is one masked frame PNG.
+type layer struct {
+	File      string // frame PNG stem
+	Mask      string // mask SVG stem: border, trim, frame, rules, pinline
+	RightHalf bool   // restrict the layer to the right half (soft transition)
+}
+
+// layers returns the layers from bottom to top, following autoSeventhEditionFrame
+// (creator-23.js:1465): border, textbox pinline, frame, rules (left), rules (right),
+// pinline.
+func (s frameSpec) layers() []layer {
+	ls := []layer{
+		{File: s.Frame, Mask: "border"},
+		{File: s.Pinline, Mask: "trim"},
+		{File: s.Frame, Mask: "frame"},
+		{File: s.Rules, Mask: "rules"},
+	}
+	if s.RulesRight != "" {
+		ls = append(ls, layer{File: s.RulesRight, Mask: "rules", RightHalf: true})
+	}
+	return append(ls, layer{File: s.Pinline, Mask: "pinline"})
+}
+
+// pairsToSwap lists the two-color orders CardConjurer reverses (creator-23.js:579-592).
+var pairsToSwap = map[string]bool{
+	"UW": true, "BW": true, "RB": true, "GB": true, "BU": true,
+	"RU": true, "GR": true, "WR": true, "WG": true, "UG": true,
+}
+
+// selectFrame picks the frame layers for a card.
+func selectFrame(c Card) (frameSpec, error) {
+	isLand := strings.Contains(c.TypeLine, "Land")
+	src := c.Colors
+	if isLand {
+		src = c.ColorIdentity
+	}
+	colors, err := normalizeColors(src)
+	if err != nil {
+		return frameSpec{}, err
+	}
+	if len(colors) == 2 && pairsToSwap[colors[0]+colors[1]] {
+		colors[0], colors[1] = colors[1], colors[0]
+	}
+
+	var rules string
+	if isLand {
+		if len(colors) == 0 || len(colors) > 2 {
+			rules = "l"
+		} else {
+			rules = strings.ToLower(colors[0]) + "l"
+		}
+	} else {
+		switch {
+		case len(colors) == 1:
+			rules = strings.ToLower(colors[0])
+		case len(colors) >= 2:
+			rules = "m"
+		case strings.Contains(c.TypeLine, "Artifact"):
+			rules = "a"
+		default:
+			rules = "c"
+		}
+	}
+
+	spec := frameSpec{Rules: rules, Pinline: rules, Frame: rules}
+	if isLand {
+		spec.Frame = "l"
+		if len(colors) == 2 {
+			spec.RulesRight = strings.ToLower(colors[1]) + "l"
+			spec.Pinline = "l"
+		} else if len(colors) > 2 {
+			spec.Pinline = "l"
+		}
+	}
+	return spec, nil
+}
+
+// normalizeColors upper-cases, validates and de-duplicates WUBRG color letters.
+func normalizeColors(in []string) ([]string, error) {
+	out := make([]string, 0, len(in))
+	seen := map[string]bool{}
+	for _, c := range in {
+		c = strings.ToUpper(strings.TrimSpace(c))
+		if c == "" {
+			continue
+		}
+		if len(c) != 1 || !strings.Contains("WUBRG", c) {
+			return nil, fmt.Errorf("color %q: %w", c, ErrUnsupported)
+		}
+		if !seen[c] {
+			seen[c] = true
+			out = append(out, c)
+		}
+	}
+	slices.SortFunc(out, func(a, b string) int {
+		return strings.Index("WUBRG", a) - strings.Index("WUBRG", b)
+	})
+	return out, nil
+}

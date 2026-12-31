@@ -1,0 +1,127 @@
+# Design: native 7th edition renderer
+
+Status: phase 1 (spike) done 2026-12-31 (`pkg/render`, reviewed, two fix rounds). Next: phase 2.
+
+## Goal
+
+Replace the chromedp automation of cardconjurer.app with our own Go renderer that
+draws Magic cards in the 7th edition frame, fully offline and deterministic. The output
+stays the same: one PNG per card face with MPC bleed, plus the MPC Autofill XML order.
+A later step lays the PNGs out as print-ready PDF sheets (like proxxied.com).
+
+Why: driving a public web page is fragile (see the old backlog items about canvas
+fingerprints, XHR hooks and quiet periods). The 7th edition frame is a small,
+data-driven target, so building it ourselves is less error prone and testable with
+golden images.
+
+## Decisions (user, 2026-12-31)
+
+| Topic | Decision |
+|---|---|
+| Licence | Private, not published. Using CardConjurer code and assets (GPL-3.0, WotC frames, commercial fonts) as reference and embedded assets is fine. |
+| Frame | 7th edition only (CardConjurer `packSeventh.js`). |
+| Card data | Scryfall, current Oracle wording. Flavor text and artist from the printing in the decklist (set + collector). |
+| Artwork | Custom artwork from the artworks folder first (current `findArtwork` rules), fallback to Scryfall `art_crop` of the printing. |
+| Set symbol | None for now (maybe a custom set symbol later). |
+| Layouts | Start with normal single-faced cards. Everything else (DFC, split, adventure, planeswalker, saga, battle, ...) fails clearly and comes later, one at a time. |
+| Quality bar | Priority 1 is a good-looking 7th edition card, not pixel parity with CardConjurer. Expect a few iterations. |
+| Order | Renderer first, PDF sheets later. |
+
+### Visual decisions after the first spike review (2026-12-31)
+
+| Topic | Decision |
+|---|---|
+| Text color on white cards | Original 7th edition uses white text, which is hard to read in print. Option for black title/type/P/T/artist/bottom text on white frames; default off. User compares both via goldens. |
+| Rules text size | Keep CardConjurer's starting size (shrinks only when needed). |
+| Tap symbol | Old-style tap symbol (`symbols/oldtap.svg`) by default, option for the modern one. Colored mana symbols stay modern. |
+| Two-color land rules box | Keep the soft 40-60% gradient. |
+| Basic lands | No rules text; a big mana symbol centered in the rules box (like 7ED Forest), bounds from CardConjurer's basic watermark `{x:0.3354, y:0.6239, w:0.33, h:0.2386}`. Modern symbol by default, old-style as option. |
+
+## Reference material
+
+- CardConjurer source (GPL-3.0, fork `Investigamer/cardconjurer`). The relevant files are
+  copied to `docs/reference/cardconjurer/`:
+  - `packSeventh.js`: frame list, art/text bounds, fonts, sizes, colors, shadows.
+  - `creator-23.js`: `cardFrameProperties` (around line 590-760, frame choice from colors,
+    mana cost, type line; `style == 'Seventh'`), `autoSeventhEditionFrame` (line ~1465),
+    `makeSeventhEditionFrameByLetter` (line ~2929, frame letter + mask), the text engine
+    `writeText` (line ~3370-3900: `{i}`, `{flavor}`, mana symbols, line wrapping, shrink
+    to fit), Scryfall import (line ~4800-4930: reminder text in parentheses becomes
+    italic, flavor appended after `{flavor}`).
+- Assets are embedded with `go:embed` from `pkg/render/assets/`:
+  - `frames/`: `img/frames/seventh/regular/*.png` (frame per letter: w, u, b, r, g, m, a,
+    c, cAlt, l, wl, ul, bl, rl, gl, ...) and the SVG masks (`pinline`, `rules`, `frame`,
+    `trim`, `dual`, `border`).
+  - `fonts/`: `goudy-medieval.ttf` (title), `mplantin.ttf`, `mplantin-i.ttf` (type line,
+    rules, flavor, P/T, bottom info).
+  - `symbols/`: `img/manaSymbols/*.svg` plus `old/` (old-style W/U/B/R/G).
+
+## Layout values (from `packSeventh.js`, relative to the card without bleed)
+
+| Element | x | y | w | h | Font / size | Notes |
+|---|---|---|---|---|---|---|
+| Art | 0.12 | 0.0991 | 0.7667 | 0.4429 | | cover-fit, centered |
+| Mana cost | 0.1067 | 0.0539 | 0.8174 | 72/2100 | symbols, 72/1638 | right-aligned, one line |
+| Title | 0.1134 | 0.0481 | 0.7734 | 0.041 | goudymedieval 0.041 | white, shadow (0.002, 0.0015) |
+| Type line | 0.1074 | 0.5486 | 0.7852 | 0.0543 | mplantin 0.032 | white, shadow (0.002, 0.0015) |
+| Rules + flavor | 0.128 | 0.6067 | 0.744 | 0.2724 | mplantin 0.0358 | black, shrink to fit, no flavor bar |
+| P/T | 0.8074 | 0.9043 | 0.1367 | 0.0429 | 0.0429 | centered, white, shadow |
+| Artist | 0.1 | 1908/2100 | 0.8 | 0.0267 | 0.0267 | `Illus. <artist>`, centered, white, shadow |
+| Bottom line | 0.1 | 1933/2100 | 0.8 | 0.0172 | 0.0172 | default text `Proxy - not for sale` (replaces the WotC copyright line) |
+
+Sizes are fractions of the card height; x/width of the card width, y/height of the card
+height.
+
+## Output
+
+- PNG, card plus MPC bleed: 0.12 in per side, i.e. a 2.74 x 3.74 in image. At the
+  frame's native 600 DPI (1500 x 2100 card, to be confirmed from the frame PNGs) that is
+  1644 x 2244 px. The 7th edition border is black, so the bleed is black.
+- File names and the MPC XML stay as today (`common.CardFileName`, `pkg/mpc`).
+
+## Architecture
+
+```
+decklist_parser (keep)
+  -> pkg/scryfall (new): batch lookup via /cards/collection (set + collector), polite
+     rate limit + User-Agent, on-disk cache; maps the JSON to render.Card; art_crop fetch
+  -> artwork resolution (moved from pkg/cardconjurer findArtwork): custom file first,
+     else art_crop
+  -> pkg/render (new): Render(card, art) -> image; pure, no network, assets embedded
+  -> pkg/mpc (keep) -> <project>.xml
+later:
+  -> pkg/sheet (new): PDF sheets (page size, 3x3 63x88 mm grid, margins, gap, bleed,
+     cut marks, duplex backs)
+```
+
+`pkg/cardconjurer` and the chromedp dependency are removed once the new pipeline works
+end to end.
+
+## Phases
+
+1. **Spike** `pkg/render`: frame choice (mono, gold, artifact, colorless, land incl.
+   dual-land masks), art, title, mana cost, type line, rules text with inline symbols,
+   italic reminder text, flavor, shrink to fit, P/T, artist and bottom line, black bleed.
+   Golden-image tests with Scryfall fixtures (see below) and synthetic art. Review the
+   images, iterate.
+2. **Pipeline**: `pkg/scryfall` client with cache and fixtures, art fallback, CLI wiring
+   (render worker pool instead of Chrome workers), unsupported layouts fail with a clear
+   message and appear in the summary.
+3. **Cleanup**: remove `pkg/cardconjurer`, chromedp, `--base-url`, `--headless`, obsolete
+   backlog items and skills.
+4. **Fidelity iterations** on real decklists.
+5. **PDF sheets** (`pkg/sheet`, separate command).
+6. **More layouts**: DFC (transform/modal), split, adventure, hybrid/Phyrexian mana,
+   planeswalker (CardConjurer has `packPlaneswalkerSeventh.js`), custom set symbol.
+
+## Spike fixtures (Scryfall, fetched 2026-12-31)
+
+| Card | Set / # | Covers |
+|---|---|---|
+| Llanowar Elves | 7ed 253 | green creature, inline `{T}` and `{G}`, flavor, P/T |
+| Serra Angel | 7ed 42 | white, multi-symbol cost, keyword lines, italic reminder text |
+| Wrath of God | 7ed 57 | sorcery, no flavor, no P/T |
+| Prodigal Sorcerer | 7ed 94 | blue, long type line |
+| Lightning Helix | rav 213 | gold (R/W) frame, long flavor (shrink to fit) |
+| Adarkar Wastes | 7ed 325 | nonbasic land, two colors (dual-land frame), `{C}` |
+| Forest | 7ed 328 | basic land, green land frame, reminder-only rules |
