@@ -49,8 +49,8 @@ yourself; you may only edit `docs/**` (except `docs/reference/**`) and `AGENTS.m
 ## Project state
 
 The project renders Magic: The Gathering proxy cards in the 7th edition frame and
-writes an MPC Autofill XML order. It is moving from driving cardconjurer.app with
-chromedp (`pkg/cardconjurer`, legacy) to a native Go renderer (`pkg/render`).
+writes an MPC Autofill XML order. Cards are rendered natively in Go (`pkg/render`);
+the chromedp automation of cardconjurer.app was removed in phase 3.
 `docs/design-renderer.md` holds the user's decisions and the phases; `docs/backlog.md`
 tracks phase status and known issues. Read both before planning.
 
@@ -59,7 +59,7 @@ tracks phase status and known issues. Read both before planning.
 | Agent | Use for |
 |---|---|
 | `explore` | Fast read-only codebase questions ("where is X", "how does Y work") |
-| `backend` | Go code: `main.go`, `cmd/**`, `pkg/**`, `go.mod`; native renderer (`pkg/render`), Scryfall client, MPC XML, CSV parsing, PDF sheets, HTTP API, legacy chromedp code. Writes its own unit tests and goldens |
+| `backend` | Go code: `main.go`, `cmd/**`, `pkg/**`, `go.mod`; native renderer (`pkg/render`), Scryfall client, MPC XML, CSV parsing, PDF sheets, HTTP API. Writes its own unit tests and goldens |
 | `frontend` | Angular 20 + Material app in `frontend/`. Writes its own unit specs |
 | `tester` | Independent verification: runs all suites, adds edge-case and regression tests, opt-in live/e2e checks. Never edits production code |
 | `reviewer` | Read-only review of the current diff against AGENTS.md, `docs/api.md`, `docs/design-renderer.md` and the task. Returns ranked findings |
@@ -157,9 +157,8 @@ files that should be deleted, assumptions made, open issues or follow-ups.
 
 - Follow AGENTS.md, including its git rules: never commit, push, merge, rebase,
   stash, reset or restore. The user commits.
-- Respect external services: cardconjurer.app live runs only when the user asked,
-  at most 2 workers and 1-3 cards. Scryfall: unit tests use fixtures; live calls only
-  when the user asked, with the rate limits from the `scryfall-api` skill.
+- Respect external services: Scryfall unit tests use fixtures; live calls only when
+  the user asked, 1-3 cards, with the rate limits from the `scryfall-api` skill.
 - Never touch `projects/`, `artworks/`, `cards/`, `pkg/render/assets/`,
   `docs/reference/`, `frontend/dist`, `frontend/node_modules`, `frontend/.angular`,
   or the built binary. Assets and reference copies are provided by the user.

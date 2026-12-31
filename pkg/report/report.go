@@ -1,5 +1,5 @@
 // Package report defines the per-card outcome of a run, the end-of-run summary
-// and the process exit code. It has no dependencies on chromedp or the file
+// and the process exit code. It has no dependencies on the file
 // system so it can be used by every stage of the pipeline and unit tested.
 package report
 

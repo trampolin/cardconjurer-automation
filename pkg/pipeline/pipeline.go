@@ -1,7 +1,7 @@
 // Package pipeline renders decklist rows natively: Scryfall lookup, artwork
 // resolution (custom PNG first, else the Scryfall art_crop), pkg/render and an
-// atomic PNG write. It reports exactly one report.Result per input card with
-// the same semantics as the legacy pkg/cardconjurer worker pool.
+// atomic PNG write. It reports exactly one report.Result per input card,
+// whatever happens to it.
 package pipeline
 
 import (

@@ -321,7 +321,7 @@ func run() int {
 }
 
 func serve(logger *zap.SugaredLogger) {
-	ccApi := api.New(logger, nil)
+	ccApi := api.New(logger)
 
 	r := chi.NewRouter()
 	r.Use(middleware.Logger)

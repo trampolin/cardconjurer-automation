@@ -52,11 +52,11 @@ Naming (single source of truth `pkg/common/naming.go`):
 - Known gap (backlog #34): `SanitizeToken` drops punctuation, so `12` and `1-2` give
   the same stem.
 
-Artwork lookup (legacy `findArtwork`, to be moved into the new pipeline):
-`<artworks>/<face name>.png` wins; otherwise the single `.png` (any case) whose
-sanitized stem equals the sanitized face name (`sol_ring.png`, `Urza’s Tower.png`);
-several matches fail the card; non-Latin names need the exact file. Without artwork
-the native pipeline (phase 2, not built yet) falls back to Scryfall `art_crop`.
+Artwork lookup (`artwork.Find` in `pkg/artwork`): `<artworks>/<face name>.png` wins;
+otherwise the single `.png` (any case) whose sanitized stem equals the sanitized face
+name (`sol_ring.png`, `Urza’s Tower.png`); several matches are an error that fails the
+card; non-Latin names need the exact file. Without artwork `pkg/pipeline` falls back to
+Scryfall `art_crop`.
 
 Edge cases to keep covered by tests: header row, BOM, blank lines, quoted names with
 commas, straight vs typographic apostrophes (`'` vs `’`), non-ASCII names

@@ -7,7 +7,7 @@ description: Go coding and testing conventions for cardconjurer-automation - zap
 
 Go 1.24 (`go 1.24.3` in `go.mod`; do not bump it), module `cardconjurer-automation`.
 Dependencies: zap, `golang.org/x/image`, `srwiley/oksvg` + `rasterx` (renderer),
-chi + cors (HTTP API), chromedp + cdproto (legacy `pkg/cardconjurer`, to be removed).
+`golang.org/x/time/rate` (Scryfall limiter), chi + cors (HTTP API).
 
 ## Formatting and imports
 
@@ -29,7 +29,7 @@ chi + cors (HTTP API), chromedp + cdproto (legacy `pkg/cardconjurer`, to be remo
 
 - Wrap with context: `fmt.Errorf("card %q: %w", name, err)`.
 - Sentinel or typed errors for conditions callers branch on (e.g.
-  `render.ErrUnsupported`, `cardconjurer.ErrPrintingNotFound`), checked with
+  `render.ErrUnsupported`, `scryfall.ErrNotFound`), checked with
   `errors.Is` / `errors.As`.
 - Never discard errors silently. `_ =` needs a comment explaining why.
 - Library code never calls `log.Fatal`, `os.Exit` or `panic` for runtime errors;
@@ -37,7 +37,7 @@ chi + cors (HTTP API), chromedp + cdproto (legacy `pkg/cardconjurer`, to be remo
 
 ## Context, goroutines, channels, caches
 
-- Every `context.WithCancel/WithTimeout` (and chromedp allocator/context): call the
+- Every `context.WithCancel/WithTimeout`: call the
   cancel func (`defer cancel()` or stored and called on close).
 - Exactly one owner closes a channel: the sender side. Close output channels on all
   return paths (including cancellation), typically with `defer close(out)`.
@@ -62,7 +62,7 @@ chi + cors (HTTP API), chromedp + cdproto (legacy `pkg/cardconjurer`, to be remo
 - `pkg/<area>` packages with constructor `New(...)` and a `Config` struct where
   configuration is needed.
 - Keep pure logic (parsing, naming, matching, XML, layout) separate from I/O
-  (HTTP, chromedp, files) so it can be unit tested.
+  (HTTP, files) so it can be unit tested.
 - Interfaces are defined where they are consumed (`common.CardInfo` is the shared
   decklist card model; `render.Card` is the renderer's input).
 
@@ -93,8 +93,8 @@ chi + cors (HTTP API), chromedp + cdproto (legacy `pkg/cardconjurer`, to be remo
   (`pkg/render/fixtures_test.go`). Use
   `zap.NewNop().Sugar()` or `zaptest.NewLogger(t).Sugar()` for loggers.
 - Integration tests: first line `//go:build integration`; skip unless their env var
-  is set (`CC_BASE_URL` for cardconjurer.app); 1 worker, 1-3 cards; run with
-  `CC_BASE_URL=https://cardconjurer.app/ go test -tags integration ./...`.
+  is set; 1 worker, 1-3 cards; they need explicit user approval to run
+  (`<ENV_VAR>=... go test -tags integration <pkgs>`). None exist at the moment.
 - Agents cannot delete files: do not leave throwaway test files behind; list
   anything stale under "Files to delete".
 

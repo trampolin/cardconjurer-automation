@@ -65,9 +65,9 @@ yourself to diff hunks. Skip user-provided assets (`pkg/render/assets/**`) and
 reference copies (`docs/reference/**`) unless the task says otherwise.
 
 Load the skills that match the changed area (`go-conventions`, `render-7ed`,
-`angular-conventions`, `mpc-autofill-xml`, `decklist-formats`, `scryfall-api`;
-`cardconjurer-ui` only for the legacy `pkg/cardconjurer`). For MPC XML changes, check against the `mpc-autofill`
-reference repository. For `pkg/render`, check against `docs/design-renderer.md` and
+`angular-conventions`, `mpc-autofill-xml`, `decklist-formats`, `scryfall-api`). For
+MPC XML changes, check against the `mpc-autofill` reference repository. For
+`pkg/render`, check against `docs/design-renderer.md` and
 `docs/reference/cardconjurer/`.
 
 ## Checklist
@@ -75,8 +75,8 @@ reference repository. For `pkg/render`, check against `docs/design-renderer.md` 
 1. **Correctness:** does the change do what the task asked? Edge cases, error paths,
    off-by-one, nil handling, rune vs byte handling in text.
 2. **Concurrency and resources (Go):** goroutine leaks, channel close ownership,
-   races on shared state and caches, every context cancel called, files and browsers
-   closed, temp dirs removed, unbounded memory growth.
+   races on shared state and caches, every context cancel called, files closed,
+   temp dirs removed, unbounded memory growth.
 3. **Rendering:** when goldens changed, look at them with the Read tool; layout
    values match `docs/design-renderer.md`; golden tolerance still meaningful; no
    golden regenerated without reason.
@@ -89,9 +89,8 @@ reference repository. For `pkg/render`, check against `docs/design-renderer.md` 
 7. **Scope:** no unrelated changes, no leftover debug or throwaway files, TODOs or
    commented-out code, no secrets, nothing under `projects/`, `frontend/dist`, assets
    or other protected paths.
-8. **External services:** nothing that hammers cardconjurer.app or api.scryfall.com
-   (unbounded workers, retries without backoff, tight polling, missing User-Agent or
-   rate limit for Scryfall).
+8. **External services:** nothing that hammers api.scryfall.com (unbounded workers,
+   retries without backoff, tight polling, missing User-Agent or rate limit).
 9. **Dependencies:** new modules justified, `go` directive unchanged, no old indirect
    versions with known advisories.
 10. **Agent config:** if `opencode.json` or `.opencode/agents/*` changed, every shell

@@ -1,5 +1,5 @@
 ---
-description: Independent tester for cardconjurer-automation. Runs Go and Angular suites, writes edge-case and regression tests (test files only), checks golden images visually, and on request runs opt-in live checks (cardconjurer.app integration, Scryfall, local web UI via Playwright). Never edits production code.
+description: Independent tester for cardconjurer-automation. Runs Go and Angular suites, writes edge-case and regression tests (test files only), checks golden images visually, and on request runs opt-in live checks (Scryfall, local web UI via Playwright). Never edits production code.
 mode: subagent
 model: github-copilot/claude-sonnet-5.5
 color: "#43A047"
@@ -36,7 +36,6 @@ permissions:
   - { action: shell, resource: "npm test -- --watch=false --browsers=ChromeHeadless", effect: allow }
   - { action: shell, resource: "npm test -- --watch=false --browsers=ChromeHeadless --include *", effect: allow }
   - { action: shell, resource: "go test *-tags*", effect: ask }
-  - { action: shell, resource: "CC_BASE_URL=*", effect: ask }
   - { action: shell, resource: "go run *", effect: ask }
   - { action: shell, resource: "git *--output*", effect: deny }
   - { action: shell, resource: "git *--no-index*", effect: deny }
@@ -112,10 +111,7 @@ Repo root:
   `--include <spec path>`; no other extra flags
 
 Ask (need user approval, only when your task explicitly authorizes live checks):
-- any `go test` with `-tags`, anything prefixed with `CC_BASE_URL=`, `go run ...`
-- With a `CC_BASE_URL=` prefix, run exactly
-  `CC_BASE_URL=https://cardconjurer.app/ go test -tags integration <packages>` and
-  nothing else.
+- any `go test` with `-tags`, `go run ...`
 
 Do not use `npx`. Use the Read, Grep and Glob tools instead of `cat`, `head`, `tail`,
 `grep` or `find`. The Read tool also shows PNG, JPEG and WebP images. Everything else
@@ -171,10 +167,8 @@ reference scans in `pkg/render/assets/examples/` when the task names them.
 
 ## Opt-in live checks (only when the task explicitly asks)
 
-- Legacy integration against cardconjurer.app:
-  `CC_BASE_URL=https://cardconjurer.app/ go test -tags integration ./...` or a CLI run
-  with `--workers 1` and a 1-3 card CSV in a temp dir. Never use `projects/`.
-- Scryfall: only the exact command the task gives; 1-3 cards.
+- Scryfall: only the exact command the task gives (typically one CLI run with
+  `--workers 1` and a 1-3 card CSV in a temp dir). Never use `projects/`.
 - Web UI e2e: you cannot start long-running servers. The user starts the backend and
   the frontend dev server; the task gives you the URLs. Drive the UI with the
   Playwright MCP tools and close the browser when done.

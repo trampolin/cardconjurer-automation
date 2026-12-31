@@ -89,7 +89,7 @@ Verified on 2026-12-01 against the `mpc-autofill` reference repository
 
 The renderer (`pkg/render`, see the `render-7ed` skill) writes the same file names
 (`common.CardFileName`) and the PNGs already include MPC bleed (1644 x 2244, 0.12 in
-per side), so `pkg/mpc` does not change when the chromedp path is replaced.
+per side), so `pkg/mpc` did not change when the native renderer replaced the old browser path.
 
 ## Testing
 

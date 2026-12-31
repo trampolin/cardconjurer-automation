@@ -5,8 +5,8 @@ import (
 )
 
 // This file is the single source of truth for rendered card file names and
-// MPC Autofill ids. Both pkg/cardconjurer (download target, skip-existing
-// check) and pkg/mpc (<id>, <name>) call these functions.
+// MPC Autofill ids. Both pkg/pipeline (output file name,
+// skip-existing check) and pkg/mpc (<id>, <name>) call these functions.
 
 // translit maps lowercase Latin letters with diacritics (and a few ligatures)
 // to their ASCII spelling.

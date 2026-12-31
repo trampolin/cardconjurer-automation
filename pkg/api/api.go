@@ -1,20 +1,18 @@
 package api
 
 import (
-	"cardconjurer-automation/pkg/cardconjurer"
-	"go.uber.org/zap"
 	"net/http"
+
+	"go.uber.org/zap"
 )
 
 type Api struct {
 	logger *zap.SugaredLogger
-	cc     *cardconjurer.CardConjurer
 }
 
-func New(logger *zap.SugaredLogger, cc *cardconjurer.CardConjurer) *Api {
+func New(logger *zap.SugaredLogger) *Api {
 	return &Api{
 		logger: logger,
-		cc:     cc,
 	}
 }
 

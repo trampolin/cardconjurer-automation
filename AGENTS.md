@@ -4,8 +4,9 @@ Renders Magic: The Gathering proxy cards in bulk. It reads a decklist, looks the
 printings up on Scryfall, renders each card natively in the 7th edition frame (custom
 artwork first, else Scryfall's `art_crop`), writes one PNG per card with MPC bleed,
 and writes an MPC Autofill XML order so the cards can be printed at MakePlayingCards.
-The old path that drove the CardConjurer web app with chromedp (`pkg/cardconjurer`)
-is no longer used by the CLI and is removed in phase 3 (`docs/design-renderer.md`).
+The frame layout is ported from CardConjurer's "Seventh" pack (reference JS in
+`docs/reference/cardconjurer/`); the old chromedp automation of cardconjurer.app was
+removed in phase 3 (`docs/design-renderer.md`).
 
 ## Layout
 
@@ -19,7 +20,6 @@ is no longer used by the CLI and is removed in phase 3 (`docs/design-renderer.md
 | `pkg/render` | Native 7th edition renderer, embedded assets, golden image tests |
 | `pkg/pipeline` | Worker pool: lookup -> artwork -> render -> atomic PNG write, one `report.Result` per card |
 | `pkg/report` | Result statuses, run summary, exit code |
-| `pkg/cardconjurer` | LEGACY chromedp automation of cardconjurer.app, unused by the CLI, removed in phase 3 |
 | `pkg/mpc` | Builds the MPC Autofill XML order from rendered cards |
 | `pkg/api` | HTTP API for the web UI (stub, `serve()` in `main.go` is disabled) |
 | `frontend/` | Angular 20 + Angular Material web UI (early scaffold) |
@@ -45,10 +45,10 @@ Backend (repo root):
 - Vet: `go vet ./...`
 - Format check: `gofmt -l .` (must print nothing)
 - Unit tests: `go test ./...`
-- Integration compile check (no browser, no network; type-checks `//go:build integration`
-  files without running them): `go vet -tags integration ./...`
-- Integration tests (open real Chrome, hit the live site, opt-in only):
-  `CC_BASE_URL=https://cardconjurer.app/ go test -tags integration ./...`
+- Integration compile check (no network; type-checks `//go:build integration` files
+  without running them; there are none at the moment): `go vet -tags integration ./...`
+- Live check (opt-in, only when the user asks): one CLI run against Scryfall with a
+  1-3 card CSV and `--workers 1` into a temp dir, never into `projects/`.
 
 Frontend (`frontend/`):
 - Build: `npm run build`
@@ -71,8 +71,8 @@ needed command is missing, report it instead of working around it.
   components, one typed API service that matches `docs/api.md`.
 - Unit tests must not need a browser or network. Anything that does goes behind the
   `integration` build tag (Go) or is clearly marked e2e.
-- Be gentle with cardconjurer.app: it is a public site we do not control. Integration
-  and e2e runs use at most 2 workers and tiny decklists (1-3 cards).
+- Be gentle with Scryfall: it is a public service we do not control. Follow its rate
+  limits (`scryfall-api` skill); live runs use tiny decklists (1-3 cards).
 
 ## Definition of done
 

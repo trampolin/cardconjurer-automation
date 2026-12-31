@@ -2,8 +2,9 @@
 
 Status: phase 1 (spike) done 2026-12-31 (`pkg/render`, reviewed, two fix rounds). Phase 2
 done 2026-12-31: `pkg/scryfall` client (reviewed, two fix rounds), `pkg/artwork`,
-`pkg/pipeline` and the native CLI wiring in `main.go`. Next is phase 3 (remove the
-chromedp path).
+`pkg/pipeline` and the native CLI wiring in `main.go`. Phase 3 done 2026-12-31: the
+chromedp path (`pkg/cardconjurer`), its skill and dependencies are removed. Next is
+phase 4 (fidelity iterations).
 
 ## Goal
 
@@ -53,7 +54,7 @@ golden images.
 
 | Topic | Decision |
 |---|---|
-| Legacy path | `main.go` switches to the native pipeline only (no `--renderer` flag) and drops the now meaningless `--base-url` and `--headless` flags. `pkg/cardconjurer` stays in the tree, unused, until phase 3 deletes it and the chromedp dependency. |
+| Legacy path | `main.go` switches to the native pipeline only (no `--renderer` flag) and drops the now meaningless `--base-url` and `--headless` flags. `pkg/cardconjurer` stayed in the tree, unused, until phase 3 deleted it and the chromedp dependency (done 2026-12-31). |
 | New CLI flags | `--dark-text-on-white` (default off), `--modern-tap` (default off = old-style tap), `--bottom-text` (default `Proxy - not for sale`), `--scryfall-cache` (default `os.UserCacheDir()/cardconjurer-automation/scryfall`). |
 | Live check | After the change, the tester may run one CLI run against Scryfall with 1-3 cards into a temp dir. |
 
@@ -74,7 +75,8 @@ golden images.
     `trim`, `dual`, `border`).
   - `fonts/`: `goudy-medieval.ttf` (title), `mplantin.ttf`, `mplantin-i.ttf` (type line,
     rules, flavor, P/T, bottom info).
-  - `symbols/`: `img/manaSymbols/*.svg` plus `old/` (old-style W/U/B/R/G).
+  - `symbols/`: `img/manaSymbols/*.svg` (the old-style W/U/B/R/G glyphs in `old/` were
+    removed in phase 3, unused since the basic-land old-style option was dropped).
 
 ## Layout values (from `packSeventh.js`, relative to the card without bleed)
 
@@ -102,20 +104,17 @@ height.
 ## Architecture
 
 ```
-decklist_parser (keep)
-  -> pkg/scryfall (new): batch lookup via /cards/collection (set + collector), polite
+decklist_parser
+  -> pkg/scryfall: batch lookup via /cards/collection (set + collector), polite
      rate limit + User-Agent, on-disk cache; maps the JSON to render.Card; art_crop fetch
-  -> artwork resolution (moved from pkg/cardconjurer findArtwork): custom file first,
-     else art_crop
-  -> pkg/render (new): Render(card, art) -> image; pure, no network, assets embedded
-  -> pkg/mpc (keep) -> <project>.xml
+  -> pkg/artwork: custom file first, else art_crop
+  -> pkg/render: Render(card, art) -> image; pure, no network, assets embedded
+  -> pkg/pipeline: worker pool, atomic PNG writes, one report.Result per card
+  -> pkg/mpc -> <project>.xml
 later:
   -> pkg/sheet (new): PDF sheets (page size, 3x3 63x88 mm grid, margins, gap, bleed,
      cut marks, duplex backs)
 ```
-
-`pkg/cardconjurer` and the chromedp dependency are removed once the new pipeline works
-end to end.
 
 ## Phases
 
@@ -123,12 +122,12 @@ end to end.
    dual-land masks), art, title, mana cost, type line, rules text with inline symbols,
    italic reminder text, flavor, shrink to fit, P/T, artist and bottom line, black bleed.
    Golden-image tests with Scryfall fixtures (see below) and synthetic art. Review the
-   images, iterate.
+   images, iterate. (done)
 2. **Pipeline**: `pkg/scryfall` client with cache and fixtures, art fallback, CLI wiring
    (render worker pool instead of Chrome workers), unsupported layouts fail with a clear
-   message and appear in the summary.
+   message and appear in the summary. (done)
 3. **Cleanup**: remove `pkg/cardconjurer`, chromedp, `--base-url`, `--headless`, obsolete
-   backlog items and skills.
+   backlog items and skills. (done)
 4. **Fidelity iterations** on real decklists.
 5. **PDF sheets** (`pkg/sheet`, separate command).
 6. **More layouts**: DFC (transform/modal), split, adventure, hybrid/Phyrexian mana,
