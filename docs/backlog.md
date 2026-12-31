@@ -8,9 +8,7 @@ that state of the code and may drift. Severity: H = high, M = medium, L = low.
 | # | Sev | Issue | Where |
 |---|---|---|---|
 | 20 | M | Ctrl+C handling (#8 fix) is unit-tested with fake processors only. Not verified with real Chrome: that a graceful stop lets the in-flight card finish and a hard stop (second Ctrl+C) aborts chromedp, closes Chrome and removes the worker temp dir without hanging in `cancelAlloc`. Needs a manual run by the human (agents cannot send signals). | `main.go`, `pkg/cardconjurer/cardconjurer.go`, `workspace.go` |
-| 24 | L | Collector numbers are matched as exact strings (case-insensitive): `07` does not match `7` (pinned in `page_helpers_edge_test.go`). Printings from the `plst` (The List) set may show a different set code in the dropdown than the CSV uses, and are not handled. | `pkg/cardconjurer/page_helpers.go` (`findPrintingOption`) |
 | 25 | L | Each render step now waits for the canvas to stay unchanged for 750 ms after the import, the margin and the artwork. The live integration run went from about 29 s to about 41 s for 4 cards. Consider a page-state signal for frame images, or a shorter quiet period, if throughput matters. Frame and set-symbol images that load later than 750 ms after the art are still guarded only by the quiet period. | `pkg/cardconjurer/page_helpers.go` |
-| 26 | M | CardConjurer's import searches Scryfall with `q=name=<input>` (substring match, `unique=prints`, `order=released`) and keeps only the first result page (175 cards). A single-faced card whose name is part of many other names (e.g. `Island`, `Fire`) can miss older printings and fail with `ErrPrintingNotFound`. Cards with `NameBack` search `"<front> // <back>"` since #7 and are not affected. Possible fix: search with an exact-name query (e.g. `!"<name>"`) if CardConjurer passes it through, or pick the printing from Scryfall directly. | `pkg/cardconjurer/load_card.go`, `page_helpers.go` (`importSearchName`) |
 | 27 | L | `--skip-existing`: when both face files of a " // " card already exist, the back is trusted from disk (`HasBack=true`, Info log) without checking the layout. A stray back PNG for a split/adventure card would be put in `<backs>`. | `pkg/cardconjurer/faces.go` (`planCard`), `worker.go` |
 | 28 | L | MPC golden files contain `/abs/cards/...` built with `filepath.Join`; the tests would fail on Windows. | `pkg/mpc/testdata`, `xml_order_test.go` |
 | 29 | L | `--skip-existing` re-imports every split/adventure/flip " // " card (including 3+ face names since #14) on each run to learn again that it has no back (no back file ever exists). One extra page import per such card per run. Could be cached (e.g. a marker file). | `pkg/cardconjurer/faces.go` (`planCard`), `worker.go:109-117` |
@@ -19,6 +17,9 @@ that state of the code and may drift. Severity: H = high, M = medium, L = low.
 | 32 | L | The comment above `chromedp.Flag("headless", ...)` ("already enables headless; this sets it explicitly") is misleading: the flag overrides the default, and `hide-scrollbars`/`mute-audio` from the defaults stay on in both modes. `--headless` is verified only with 1 worker and 1 card (`TestIntegrationHeadless`), not with 2 workers or through the CLI. | `pkg/cardconjurer/browser.go:23` |
 | 33 | L | Names with 3+ faces (#14 fix) search CardConjurer with the full name (e.g. `Who // What // When // Where // Why`). Unit-tested only; not verified live that CardConjurer/Scryfall finds the printing and that `selectFaceOption` picks the first face. | `pkg/decklist_parser`, `pkg/cardconjurer/page_helpers.go` (`importSearchName`) |
 | 34 | L | `SanitizeToken` drops punctuation, so distinct collector numbers such as `12` and `1-2` (or `1a` and `1-a`), and The List's `DOM-130` style numbers vs. `dom130`, give the same `CardStem`; the later card overwrites the earlier file. Pinned in `TestStemCollisionOnPunctuatedCollector`. Map `-` to a kept character or reject duplicate stems in the parser. Also `SanitizeProjectName` drops `.` and `/` instead of mapping them to `_` (`My Deck/../x` gives `my_deckx`); safe but can merge names. `Card.Name` keeps the raw untrimmed column (display only, `GetFullName`). | `pkg/common/naming.go` (`SanitizeToken`), `pkg/decklist_parser` |
+| 35 | L | The narrowed import search (#26 fix) types `<name>%20set:<set>%20cn:<collector>` into `#import-name`, relying on CardConjurer putting the value into the Scryfall URL unencoded (`creator-23.js` `fetchScryfallData`; only spaces -> `_`). If CardConjurer starts encoding the input, every narrowed search returns nothing and all cards fall back to the plain search (#26 regresses silently, apart from the Info log `search: plain`). Verified live only for plain ASCII names and collectors (`lea 288`, `plst SNC-51`, a DFC, a split card). Not verified live: `★` collectors (non-ASCII in the unencoded URL), names with `&`, `#`, `+`, `%` (escaped by `escapeSearchPart`), and the leading-zero collector fallback (`07` vs `7`, unit-tested only). | `pkg/cardconjurer/page_helpers.go` (`importSearchText`, `escapeSearchPart`, `resolvePrinting`) |
+| 36 | L | Search completion is detected by a JS hook that wraps `XMLHttpRequest.prototype.open/send` for `api.scryfall.com/cards/search` and counts started/finished requests (`window.__ccSearchStarted/__ccSearchDone`). It is re-injected before each search; a search XHR started before the hook exists (e.g. right after a page reload) is invisible to it. The hook depends on CardConjurer using XHR (not `fetch`) for the search. | `pkg/cardconjurer/load_card.go` (`searchHookJS`, `searchImportOptions`) |
+| 37 | L | Search-wait hardening (review findings, not observed live): (a) `pollBounded` turns any non-parent-context `chromedp.Run` error (JS exception, detached target) into a timeout, so the card fails with "not triggered" / "did not finish within 10s" and the real cause is lost; return the error unless it is the poll deadline. (b) `searchHookJS` counts `started` before `send.apply`; if `send` throws, or a pending XHR is re-`open`ed, `loadend` never fires and every later card on that page fails with "previous import search did not finish" (wrap `send` in try/catch and count it as done). (c) If one Tab ever fired two searches, options could be read between the first `loadend` and the second `send`; a short re-check that the counters are unchanged would close it. The "still in flight" path has no live coverage. | `pkg/cardconjurer/load_card.go` (`pollBounded`, `searchHookJS`) |
 
 ## Web UI
 
@@ -51,10 +52,12 @@ Status: scaffold only.
   the pure parts of `pkg/cardconjurer` (workspace cleanup, download tracking, file
   move, printing match, page JS helpers); none for the chromedp steps themselves,
   `pkg/api` or `main.go`. The opt-in live tests in `pkg/cardconjurer/integration*_test.go`
-  (6 cards in total, at most 2 workers) cover rendering, per-worker downloads, naming,
+  (8 cards in total, at most 2 workers) cover rendering, per-worker downloads, naming,
   temp-dir cleanup, distinct output for two printings with different illustrations,
-  failure on an unknown printing, an artwork upload, and a double-faced card plus a
-  split card (`integration_dfc_test.go`). They do not cover
+  failure on an unknown printing, an artwork upload, a double-faced card plus a
+  split card (`integration_dfc_test.go`), and the narrowed search for an old
+  printing of a common name plus a The List printing (`integration_search_test.go`).
+  They do not cover
   failed/cancelled downloads. The artwork test only checks that a valid PNG is
   produced, not that the custom art is visible.
 - Skill `decklist-formats` (lines 10-13) still describes the old parser ("No header
@@ -117,6 +120,21 @@ Status: scaffold only.
   (e.g. `sol_ring.png`, `Urza’s Tower.png`); several sanitized matches fail the
   card; non-Latin names need the exact file. Skill line 54 ("`<front name>.png`")
   is outdated.
+  Since #24/#26 were fixed (2026-12-30), `cardconjurer-ui` should also say:
+  - CardConjurer (`js/creator-23.js`, `importChanged` -> `fetchScryfallData`) puts
+    the `#import-name` value into
+    `https://api.scryfall.com/cards/search?order=released&include_extras=true&unique=prints&q=name%3D<value>%20lang%3Den`
+    unencoded (only spaces -> `_`) and uses only the first result page (175 cards).
+    With Import All Prints checked a 404 changes nothing (no options, no alert).
+    `importCard` replaces `#import-index` with one option per face,
+    `<name> (<SET> #<collector>)`, `value` = index into the response, then calls
+    `changeCardIndex()`. The List prints show as `(PLST #SNC-51)`.
+  - `loadCard` searches `<name>%20set:<set>%20cn:<collector>` first (literal `%20`
+    becomes a space; `%`, `&`, `#`, `+` are percent-escaped), then the plain name
+    (`findPrinting`). Completion is detected by an XHR hook counting
+    `window.__ccSearchStarted/__ccSearchDone`, not by the option count.
+  - Collectors match exactly (case-insensitive) first, then by a unique
+    leading-zero-stripped match (`07` = `7`, Warn log).
 - Agent config: `@playwright/mcp@latest` is unpinned (pin to a tested version).
   Unverified whether opencode's shell scanner treats `>` redirects as separate
   resources or strips `VAR=value` prefixes before matching. Config still uses V1

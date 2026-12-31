@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"go.uber.org/zap"
 )
 
 // ErrPrintingNotFound is returned when the requested set/collector number is not in
@@ -35,23 +36,153 @@ func parsePrinting(text string) (set, collector string, ok bool) {
 	return strings.ToLower(m[1]), strings.ToLower(m[2]), true
 }
 
-// firstPrintingOption returns the first option with the requested set and
-// collector number (case-insensitive).
-func firstPrintingOption(options []importOption, set, collector string) (importOption, bool) {
-	set = strings.ToLower(strings.TrimSpace(set))
-	collector = strings.ToLower(strings.TrimSpace(collector))
-	for _, o := range options {
-		s, c, ok := parsePrinting(o.Text)
-		if ok && s == set && c == collector {
-			return o, true
-		}
+// normalizeCollector lowercases a collector number and removes leading zeros
+// from its leading digit run ("07" -> "7", "007a" -> "7a", "00" -> "0").
+// Values that start with a letter ("snc-051") are unchanged.
+func normalizeCollector(c string) string {
+	c = strings.ToLower(strings.TrimSpace(c))
+	i := 0
+	for i < len(c) && c[i] >= '0' && c[i] <= '9' {
+		i++
 	}
-	return importOption{}, false
+	if i == 0 {
+		return c
+	}
+	digits := strings.TrimLeft(c[:i], "0")
+	if digits == "" {
+		digits = "0"
+	}
+	return digits + c[i:]
 }
 
-// importSearchName is the text typed into #import-name. CardConjurer searches
+// resolvedPrinting is the outcome of matching a CSV set/collector number
+// against the dropdown options.
+type resolvedPrinting struct {
+	Options   []importOption // all options of the printing (several for a DFC)
+	Collector string         // effective (lowercased) collector string as shown by the page
+	Fallback  bool           // true if matched only after removing leading zeros
+}
+
+// resolvePrinting finds the options of the requested printing. An exact
+// case-insensitive set+collector match wins. Otherwise collectors are compared
+// with leading zeros removed, which is accepted only if exactly one distinct
+// collector string of that set matches; several are ambiguous. Failures wrap
+// ErrPrintingNotFound.
+func resolvePrinting(options []importOption, set, collector string) (resolvedPrinting, error) {
+	set = strings.ToLower(strings.TrimSpace(set))
+	collector = strings.ToLower(strings.TrimSpace(collector))
+	var exact, loose []importOption
+	distinct := map[string]bool{}
+	var distinctOrder []string
+	want := normalizeCollector(collector)
+	for _, o := range options {
+		s, c, ok := parsePrinting(o.Text)
+		if !ok || s != set || collector == "" {
+			continue
+		}
+		if c == collector {
+			exact = append(exact, o)
+		}
+		if normalizeCollector(c) == want {
+			loose = append(loose, o)
+			if !distinct[c] {
+				distinct[c] = true
+				distinctOrder = append(distinctOrder, c)
+			}
+		}
+	}
+	if len(exact) > 0 {
+		return resolvedPrinting{Options: exact, Collector: collector}, nil
+	}
+	switch len(distinctOrder) {
+	case 0:
+		return resolvedPrinting{}, fmt.Errorf("%w: %s #%s (available: %s)", ErrPrintingNotFound,
+			strings.ToUpper(set), collector, describePrintings(options, 5))
+	case 1:
+		return resolvedPrinting{Options: loose, Collector: distinctOrder[0], Fallback: true}, nil
+	}
+	return resolvedPrinting{}, fmt.Errorf("%w: %s #%s is ambiguous without leading zeros, candidates: %s",
+		ErrPrintingNotFound, strings.ToUpper(set), collector, strings.Join(distinctOrder, ", "))
+}
+
+// ErrNoSearchResults is returned when an import search completed without any
+// result.
+var ErrNoSearchResults = errors.New("no search results")
+
+// findPrinting finds the options of the requested printing. It runs the
+// narrowed search (set + collector) first and the plain search if the narrowed
+// one has no results or none of its options resolves to the printing. Narrowing
+// is skipped when it would not differ from the plain text. source is "narrowed"
+// or "plain". A search error (e.g. context cancellation) is returned at once,
+// without fallback. If every attempt fails the error wraps each attempt's
+// reason (ErrNoSearchResults and/or ErrPrintingNotFound).
+func findPrinting(log *zap.SugaredLogger, search func(text string) ([]importOption, error),
+	front, back, set, collector string) (options []importOption, resolved resolvedPrinting, source string, err error) {
+	plain := importSearchText(front, back, set, collector, false)
+	type attempt struct{ source, text string }
+	attempts := []attempt{{"plain", plain}}
+	if narrowed := importSearchText(front, back, set, collector, true); narrowed != plain {
+		attempts = []attempt{{"narrowed", narrowed}, {"plain", plain}}
+	}
+	var failures []error
+	for _, a := range attempts {
+		opts, serr := search(a.text)
+		if serr != nil {
+			return nil, resolvedPrinting{}, "", fmt.Errorf("%s search %q: %w", a.source, a.text, serr)
+		}
+		var rerr error
+		if len(opts) == 0 {
+			rerr = fmt.Errorf("%w for %q", ErrNoSearchResults, a.text)
+		} else {
+			var r resolvedPrinting
+			if r, rerr = resolvePrinting(opts, set, collector); rerr == nil {
+				return opts, r, a.source, nil
+			}
+		}
+		log.Infow("Printing not found by search", "search", a.source, "reason", rerr)
+		failures = append(failures, fmt.Errorf("%s search: %w", a.source, rerr))
+	}
+	if len(failures) == 1 {
+		return nil, resolvedPrinting{}, "", failures[0]
+	}
+	return nil, resolvedPrinting{}, "", fmt.Errorf("%w; %w", failures[0], failures[1])
+}
+
+// firstPrintingOption returns the first option of the requested printing,
+// resolved like resolvePrinting (exact, then unique leading-zero match).
+func firstPrintingOption(options []importOption, set, collector string) (importOption, bool) {
+	r, err := resolvePrinting(options, set, collector)
+	if err != nil || len(r.Options) == 0 {
+		return importOption{}, false
+	}
+	return r.Options[0], true
+}
+
+// escapeSearchPart percent-encodes the characters that would break or alter
+// CardConjurer's unencoded Scryfall URL (%, &, #, +). Spaces stay as they are;
+// the page turns them into "_".
+func escapeSearchPart(s string) string {
+	return strings.NewReplacer("%", "%25", "&", "%26", "#", "%23", "+", "%2B").Replace(s)
+}
+
+// importSearchText is the text typed into #import-name. With narrow it appends
+// Scryfall terms "set:<set> cn:<collector>" (joined with a literal %20, which the
+// page passes on as a space), so only the requested printing is returned.
+// Without narrow (or if set or collector is empty) it is the plain escaped name.
+func importSearchText(front, back, set, collector string, narrow bool) string {
+	text := escapeSearchPart(importSearchName(front, back))
+	set = strings.ToLower(strings.TrimSpace(set))
+	collector = strings.TrimSpace(collector)
+	if !narrow || set == "" || collector == "" {
+		return text
+	}
+	return text + "%20set:" + escapeSearchPart(set) + "%20cn:" + escapeSearchPart(collector)
+}
+
+// importSearchName is the card name searched for. CardConjurer searches
 // Scryfall by name substring and only uses the first page of results, so a
-// common front name ("Fire") can push the printing off the page. For cards with
+// common name ("Island") can push the printing off the page; importSearchText
+// therefore narrows the search to the printing. For cards with
 // a back face name the full "<front> // <back>" name is searched; its options
 // still list one entry per face.
 func importSearchName(front, back string) string {
@@ -93,19 +224,13 @@ func optionNameMatchesFace(name, face string) bool {
 // printing; otherwise an error lists what is available. ErrPrintingNotFound is
 // returned when no option has the printing.
 func selectFaceOption(options []importOption, set, collector, faceName string, back bool) (string, error) {
+	res, err := resolvePrinting(options, set, collector)
+	if err != nil {
+		return "", err
+	}
+	matches := res.Options
 	set = strings.ToLower(strings.TrimSpace(set))
-	collector = strings.ToLower(strings.TrimSpace(collector))
-	var matches []importOption
-	for _, o := range options {
-		s, c, ok := parsePrinting(o.Text)
-		if ok && s == set && c == collector {
-			matches = append(matches, o)
-		}
-	}
-	if len(matches) == 0 {
-		return "", fmt.Errorf("%w: %s #%s (available: %s)", ErrPrintingNotFound,
-			strings.ToUpper(set), collector, describePrintings(options, 5))
-	}
+	collector = res.Collector
 	var named []importOption
 	for _, o := range matches {
 		if optionNameMatchesFace(optionName(o.Text), faceName) {

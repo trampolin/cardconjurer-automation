@@ -38,15 +38,16 @@ func TestSelectFaceOptionLeadingZerosAndDuplicates(t *testing.T) {
 		v, err := selectFaceOption(o, set, num, "", false)
 		return v, err == nil
 	}
-	// Current behavior: strict string equality ("07" != "7"); first duplicate wins.
+	// Exact match wins; the first duplicate wins.
 	if v, ok := find(opts, "x", "7"); !ok || v != "b" {
 		t.Errorf("7: got (%q,%v)", v, ok)
 	}
 	if v, ok := find(opts, "x", "07"); !ok || v != "a" {
 		t.Errorf("07: got (%q,%v)", v, ok)
 	}
-	if _, ok := find(opts[:1], "x", "7"); ok {
-		t.Error("leading zeros are not normalized (documented current behavior)")
+	// Leading zeros are normalized when no exact match exists.
+	if v, ok := find(opts[:1], "x", "7"); !ok || v != "a" {
+		t.Errorf("7 vs #07: got (%q,%v)", v, ok)
 	}
 	if _, ok := find(opts, "x", ""); ok {
 		t.Error("empty collector must not match")
