@@ -1,8 +1,9 @@
 # Design: native 7th edition renderer
 
-Status: phase 1 (spike) done 2026-12-31 (`pkg/render`, reviewed, two fix rounds). Phase 2 in
-progress: `pkg/scryfall` client done 2026-12-31 (reviewed, two fix rounds); next are the
-art fallback and the CLI wiring.
+Status: phase 1 (spike) done 2026-12-31 (`pkg/render`, reviewed, two fix rounds). Phase 2
+done 2026-12-31: `pkg/scryfall` client (reviewed, two fix rounds), `pkg/artwork`,
+`pkg/pipeline` and the native CLI wiring in `main.go`. Next is phase 3 (remove the
+chromedp path).
 
 ## Goal
 
@@ -47,6 +48,14 @@ golden images.
 | Rate limiting | Scryfall etiquette (docs checked 2026-12-31): `User-Agent` + `Accept` on every request; `/cards/collection` and the other search-class endpoints at most 2/s, all other API endpoints at most 10/s, shared across goroutines; HTTP 429 pauses all API requests for at least 30 s (or `Retry-After` if longer) with a small bounded retry count; image downloads from `*.scryfall.io` with bounded concurrency. Limiter: `golang.org/x/time/rate` v0.14.0 (last version that supports `go 1.24`). |
 | Cache location | `os.UserCacheDir()/cardconjurer-automation/scryfall`, shared by all projects; configurable (tests use a temp dir). |
 | Cache lifetime | Card JSON: 7 days, then refetched. Images: kept until deleted, keyed by URL without the `?timestamp` cache buster. |
+
+### CLI wiring (user, 2026-12-31)
+
+| Topic | Decision |
+|---|---|
+| Legacy path | `main.go` switches to the native pipeline only (no `--renderer` flag) and drops the now meaningless `--base-url` and `--headless` flags. `pkg/cardconjurer` stays in the tree, unused, until phase 3 deletes it and the chromedp dependency. |
+| New CLI flags | `--dark-text-on-white` (default off), `--modern-tap` (default off = old-style tap), `--bottom-text` (default `Proxy - not for sale`), `--scryfall-cache` (default `os.UserCacheDir()/cardconjurer-automation/scryfall`). |
+| Live check | After the change, the tester may run one CLI run against Scryfall with 1-3 cards into a temp dir. |
 
 ## Reference material
 

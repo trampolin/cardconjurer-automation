@@ -13,7 +13,7 @@ for decisions and phases.
 |---|---|
 | 0. Setup: CardConjurer assets in `pkg/render/assets/`, reference JS in `docs/reference/cardconjurer/` | done |
 | 1. Spike `pkg/render` with golden images | done (2026-12-31), review fix rounds 1-2 applied |
-| 2. Scryfall client, art fallback, CLI wiring | in progress: `pkg/scryfall` client (lookup, cache, rate limit, `art_crop`, mapping to `render.Card`); art fallback and CLI wiring not started |
+| 2. Scryfall client, art fallback, CLI wiring | done (2026-12-31): `pkg/scryfall`, `pkg/artwork`, `pkg/pipeline`, `main.go` wired natively (reviewed, one fix round) |
 | 3. Remove `pkg/cardconjurer`, chromedp, `--base-url`, `--headless` | not started |
 | 4. Fidelity iterations | not started |
 | 5. PDF sheets (`pkg/sheet`) | not started |
@@ -34,19 +34,25 @@ automation and become obsolete in phase 3; they are not worth fixing any more.
 | 43 | L | Unused land frame variants (`lAlliances`, `lMirage`, ...) are embedded and add to the binary size. Keep if a land-style option is planned, otherwise drop from `go:embed`. | `pkg/render/assets.go` |
 | 44 | L | No `Warm()`/preload for the asset caches; the first card of each frame pays the decode/rasterize cost. Consider for the phase-2 worker pool. | `pkg/render/assets.go` |
 | 45 | L | Basic-land glyph fill colors for W/U/B/R/C were picked by the backend from the land frames, only Forest (G) was compared with a real 7ED card. Check against real 7ED Plains/Island/Swamp/Mountain scans. The unused `assets/symbols/old/old{w,u,b,r,g}.svg` can be deleted. | `pkg/render/basic.go` (`basicGlyphColors`) |
-| 46 | L | Outdated comment: `CardStem` "is the MPC <id>", but `pkg/mpc` writes the absolute PNG path as `<id>` (`mpc.go:123`). Fix the comment. | `pkg/common/naming.go:94-95` |
 
 ## Scryfall client (`pkg/scryfall`)
 
-Added 2026-12-31 (reviewed, two fix rounds). Not wired into the CLI yet (rest of phase 2).
+Added 2026-12-31 (reviewed, two fix rounds), wired into the CLI via `pkg/pipeline`.
 
 | # | Sev | Issue | Where |
 |---|---|---|---|
-| 47 | L | The unlock func returned by `keyLocks.lock` is not idempotent: a second call can steal another holder's token or block, and drives the refcount negative. Latent (the only caller uses `defer unlock()` once). Wrap it in `sync.Once`. | `pkg/scryfall/lookup.go` (`keyLocks`) |
-| 48 | L | Accepted: a goroutine that already passed `waitUnblocked` can still send one request right after another goroutine got a 429 (at most one or two extra requests under the 2/s and 10/s limiters). Closing it fully needs serialized requests. Add a comment saying it is accepted. Also comment why the 429 block uses `time.Now()` and not the cache clock `c.now`. | `pkg/scryfall/client.go` (`doAPI`, `setBlocked`) |
 | 49 | L | Test files are named after review rounds (`fix_test.go`, `probe_test.go`, `probe3_test.go`, `round2_test.go`, `edge_test.go`). Rename by topic (e.g. `ratelimit_test.go`, `keylocks_test.go`, `lookup_test.go`, `artcrop_test.go`) when the package is next touched. | `pkg/scryfall/*_test.go` |
-| 50 | L | `DefaultUserAgent` is `cardconjurer-automation/0.1`; the CLI should set `Config.UserAgent` to the real build version when it wires the client. | `pkg/scryfall/client.go` |
-| 51 | L | Things the CLI wiring must handle: share one `Client` across all workers (limiters and the 429 block are per client); map rows with `LookupResult.For` (`ErrNotFound` -> CSV-line error, `Failed` -> retry later, never in a loop); `ToRenderCard` returns `render.ErrUnsupported` for non-`normal` layouts (summary); `ArtCrop` errors for multi-face cards; stale cache entries are served silently on chunk failure; log which cards used the `art_crop` fallback (low resolution). | `main.go` (future) |
+
+## Pipeline (`pkg/pipeline`, `main.go`)
+
+Added 2026-12-31 (reviewed, one fix round, live-checked with 3 cards).
+
+| # | Sev | Issue | Where |
+|---|---|---|---|
+| 52 | L | A hard cancel that hits a card in flight reports `NotProcessed` with the wrapped processing error (`card "X": ...: context canceled`), not bare `ctx.Err()`; `errors.Is(err, context.Canceled)` holds. A genuine card error that races with the cancel is also reported as `NotProcessed`. | `pkg/pipeline/pipeline.go` (worker result) |
+| 53 | L | A crash or `kill -9` during a write leaves hidden `.tmp-*.png` files in the cards folder. Harmless (`pkg/mpc` never scans the folder); could be cleaned up at the start of `Run`. | `pkg/pipeline/pipeline.go` (`writePNGAtomic`) |
+| 54 | L | `run()` in `main.go` is untested as a whole (e.g. a `--cards-filter` that matches nothing). Extract the wiring into a testable function if it grows. | `main.go` |
+| 55 | L | `art_crop` fallback is about 626 px wide and visibly soft when scaled to the 1255 px art box. Custom artwork stays PNG-only (`pkg/artwork`); consider JPEG/WebP custom art. | `pkg/pipeline`, `pkg/artwork` |
 
 ## Core pipeline (Go)
 
@@ -104,24 +110,12 @@ Status: scaffold only.
   They do not cover
   failed/cancelled downloads. The artwork test only checks that a valid PNG is
   produced, not that the custom art is visible.
-- Skill notes: the details previously listed here (parser rules after #12/#14/#19,
-  downloads and lifecycle after #1-#3, printing match and canvas waits after #4/#6,
-  MPC order after #7/#9, CLI flags after #10, artwork lookup after #11, import search
-  after #24/#26) are now in the staged skills in `docs/agent-proposals/skills/`.
-- Agent config and skills: proposed native V2 replacements for `opencode.json`,
-  `.opencode/agents/*.md` and all `.opencode/skills/*/SKILL.md` (plus a new
-  `render-7ed` skill) are staged in `docs/agent-proposals/` (2026-12-31; agent files
-  reviewed). They fix the protection gap (agent allows overriding global denies for
-  `pkg/render/assets/`), pin Playwright MCP, deny Code Mode for subagents, update the
-  prompts for the native renderer, and bring every skill up to date with the code
-  (the per-fix skill notes that used to be listed here are folded into them). Copy
-  them over (see its README), then remove this item and the outdated notes below.
-  The tester's "Permission denied: shell" in two sessions (2026-12-31) is unexplained.
-- Agent config: `@playwright/mcp@latest` is unpinned (pin to a tested version).
-  Unverified whether opencode's shell scanner treats `>` redirects as separate
-  resources or strips `VAR=value` prefixes before matching. Config still uses V1
-  `permission` syntax (V2 is `permissions` arrays). `npm start` cannot be run by
-  agents (long-running), so e2e needs the human to start the dev servers.
+- Agent config: the V2 config, pinned Playwright MCP (0.0.88) and updated skills
+  were applied on 2026-12-31. Still unverified whether opencode's shell scanner
+  treats `>` redirects as separate resources or strips `VAR=value` prefixes before
+  matching. The tester's "Permission denied: shell" in two sessions (2026-12-31,
+  old config) is unexplained; watch for it with the new config. `npm start` cannot
+  be run by agents (long-running), so e2e needs the human to start the dev servers.
 - Agent config, design limits (accepted): backend and tester can write `*_test.go`
   and run `go test`, so they can always execute arbitrary code through a test; the
   shell allowlist limits accidents, not a malicious agent. `gofmt -w` (backend) and

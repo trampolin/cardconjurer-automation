@@ -1,17 +1,12 @@
 package cardconjurer
 
 import (
-	"cardconjurer-automation/pkg/common"
+	"cardconjurer-automation/pkg/artwork"
 	"context"
-	"errors"
 	"fmt"
 	"github.com/chromedp/chromedp"
 	"go.uber.org/zap"
-	"io/fs"
-	"os"
 	"path/filepath"
-	"sort"
-	"strings"
 	"time"
 )
 
@@ -66,56 +61,7 @@ func (w *worker) addMargin(log *zap.SugaredLogger, browserCtx context.Context) e
 // there is no artwork, and an error when the sanitized match is ambiguous.
 // matchedSanitized reports whether the path came from the sanitized match.
 func findArtwork(folder, faceName string) (path string, matchedSanitized bool, err error) {
-	if folder == "" {
-		return "", false, nil
-	}
-	exact := filepath.Join(folder, faceName+".png")
-	info, err := os.Stat(exact)
-	switch {
-	case err == nil && info.Mode().IsRegular():
-		return exact, false, nil
-	case err == nil, errors.Is(err, fs.ErrNotExist):
-		// A directory or a missing file: fall through to the sanitized match.
-	default:
-		return "", false, fmt.Errorf("stat artwork %s: %w", exact, err)
-	}
-
-	want := common.SanitizeName(faceName)
-	if want == "" {
-		return "", false, nil
-	}
-	entries, err := os.ReadDir(folder)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return "", false, nil
-		}
-		return "", false, fmt.Errorf("read artwork folder %s: %w", folder, err)
-	}
-	var matches []string
-	for _, e := range entries {
-		name := e.Name()
-		ext := filepath.Ext(name)
-		if !strings.EqualFold(ext, ".png") {
-			continue
-		}
-		if common.SanitizeName(strings.TrimSuffix(name, ext)) != want {
-			continue
-		}
-		// Only candidates are stat'ed; os.Stat follows symlinks and fails on broken ones.
-		if fi, err := os.Stat(filepath.Join(folder, name)); err != nil || !fi.Mode().IsRegular() {
-			continue
-		}
-		matches = append(matches, name)
-	}
-	sort.Strings(matches)
-	switch len(matches) {
-	case 0:
-		return "", false, nil
-	case 1:
-		return filepath.Join(folder, matches[0]), true, nil
-	default:
-		return "", false, fmt.Errorf("ambiguous artwork for %q in %s: %s", faceName, folder, strings.Join(matches, ", "))
-	}
+	return artwork.Find(folder, faceName)
 }
 
 func (w *worker) replaceArtwork(log *zap.SugaredLogger, f face, browserCtx context.Context) error {

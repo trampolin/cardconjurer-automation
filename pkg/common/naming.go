@@ -92,7 +92,8 @@ func SanitizeToken(s string) string {
 }
 
 // CardStem returns "<name>_<set>_<collector>", e.g. "sol_ring_c21_263". It is
-// the MPC <id> and the file name without project prefix and extension. Empty
+// the file name without project prefix and extension (pkg/mpc writes the
+// absolute PNG path as the MPC <id>, not the stem). Empty
 // parts are skipped, so the stem never has leading, trailing or double
 // underscores. A name in a non-Latin script sanitizes to empty, and the stem
 // then falls back to "<set>_<collector>".

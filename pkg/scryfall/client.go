@@ -289,6 +289,9 @@ func (c *Client) doAPI(ctx context.Context, class endpointClass, method, path st
 		if err := lim.Wait(ctx); err != nil {
 			return nil, fmt.Errorf("scryfall: waiting for rate limiter: %w", err)
 		}
+		// Accepted (backlog #48): a goroutine that passed this check can still send one
+		// request right after another goroutine got a 429. The limiters bound this to one
+		// or two extra requests; closing it fully would need serialized requests.
 		if err := c.waitUnblocked(ctx); err != nil {
 			return nil, fmt.Errorf("scryfall: waiting for rate-limit pause: %w", err)
 		}
@@ -338,6 +341,8 @@ func (c *Client) doAPI(ctx context.Context, class endpointClass, method, path st
 			return data, nil
 		case status == http.StatusTooManyRequests:
 			d := blockDuration(c.pause, hdr.Get("Retry-After"))
+			// time.Now, not c.now: the block is real wall-clock time, while c.now is only
+			// the card-cache clock that tests move around.
 			c.setBlocked(time.Now().Add(d))
 			c.logger.Warnw("scryfall rate limited (429), pausing all requests", "path", path, "pause", d)
 			if attempt >= maxRetries {

@@ -3,49 +3,72 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"go.uber.org/zap"
+
+	"cardconjurer-automation/pkg/render"
+	"cardconjurer-automation/pkg/scryfall"
 )
 
-func TestResolveBaseURL(t *testing.T) {
+func TestUserAgentFor(t *testing.T) {
 	tests := []struct {
-		name    string
-		in      string
-		want    string
-		wantErr bool
+		name string
+		info *debug.BuildInfo
+		ok   bool
+		want string
 	}{
-		{"default", defaultBaseURL, defaultBaseURL, false},
-		{"empty", "", "", true},
-		{"whitespace only", "   ", "", true},
-		{"relative path", "/foo/bar", "", true},
-		{"ftp scheme", "ftp://cardconjurer.app/", "", true},
-		{"missing host", "https://", "", true},
-		{"no scheme", "cardconjurer.app", "", true},
-		{"valid http", "http://localhost:8080/", "http://localhost:8080/", false},
-		{"valid https", "https://cardconjurer.app/", "https://cardconjurer.app/", false},
-		{"trimmed", "  https://cardconjurer.app/\n", "https://cardconjurer.app/", false},
-		{"uppercase scheme", "HTTPS://cardconjurer.app/", "HTTPS://cardconjurer.app/", false},
-		{"userinfo port path query", "https://u:p@example.com:8443/a/b?x=1", "https://u:p@example.com:8443/a/b?x=1", false},
-		{"opaque http", "http:host", "", true},
-		{"empty host with path", "https:///path", "", true},
-		{"port only", "http://:8080/", "", true},
-		{"ipv6", "http://[::1]:8080/", "http://[::1]:8080/", false},
-		{"invalid port", "http://host:abc/", "", true},
-		{"control char", "http://exa\x7fmple.com/", "", true},
+		{"no build info", nil, false, scryfall.DefaultUserAgent},
+		{"nil info", nil, true, scryfall.DefaultUserAgent},
+		{"devel", &debug.BuildInfo{Main: debug.Module{Version: "(devel)"}}, true, scryfall.DefaultUserAgent},
+		{"empty version", &debug.BuildInfo{}, true, scryfall.DefaultUserAgent},
+		{"tagged", &debug.BuildInfo{Main: debug.Module{Version: "v1.2.3"}}, true, "cardconjurer-automation/v1.2.3"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := resolveBaseURL(tc.in)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
-			}
-			if got != tc.want {
+			if got := userAgentFor(tc.info, tc.ok); got != tc.want {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestBottomLineSettings(t *testing.T) {
+	tests := []struct {
+		name     string
+		value    string
+		set      bool
+		wantText string
+		wantNone bool
+	}{
+		{"default value, not set", render.DefaultBottomLine, false, render.DefaultBottomLine, false},
+		{"custom", "My proxy", true, "My proxy", false},
+		{"explicit empty", "", true, "", true},
+		{"empty but not set", "", false, "", false},
+		{"whitespace only", "  \t", true, "", true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			text, none := bottomLineSettings(tc.value, tc.set)
+			if text != tc.wantText || none != tc.wantNone {
+				t.Errorf("got (%q, %v), want (%q, %v)", text, none, tc.wantText, tc.wantNone)
+			}
+		})
+	}
+}
+
+func TestValidateWorkers(t *testing.T) {
+	tests := []struct {
+		n       int
+		wantErr bool
+	}{{-1, true}, {0, true}, {1, false}, {8, false}}
+	for _, tc := range tests {
+		if err := validateWorkers(tc.n); (err != nil) != tc.wantErr {
+			t.Errorf("validateWorkers(%d) error = %v, wantErr %v", tc.n, err, tc.wantErr)
+		}
 	}
 }
 

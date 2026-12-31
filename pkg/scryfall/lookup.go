@@ -85,9 +85,13 @@ func (k *keyLocks) lock(ctx context.Context, key string) (func(), error) {
 	k.mu.Unlock()
 	select {
 	case e.ch <- struct{}{}:
+		var once sync.Once
 		return func() {
-			<-e.ch
-			k.release(key, e)
+			// Idempotent: a second call must not steal another holder's token.
+			once.Do(func() {
+				<-e.ch
+				k.release(key, e)
+			})
 		}, nil
 	case <-ctx.Done():
 		k.release(key, e)

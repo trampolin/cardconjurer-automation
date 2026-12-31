@@ -2,11 +2,13 @@ package main
 
 import (
 	"cardconjurer-automation/pkg/api"
-	"cardconjurer-automation/pkg/cardconjurer"
 	"cardconjurer-automation/pkg/common"
 	"cardconjurer-automation/pkg/decklist_parser"
 	"cardconjurer-automation/pkg/mpc"
+	"cardconjurer-automation/pkg/pipeline"
+	"cardconjurer-automation/pkg/render"
 	"cardconjurer-automation/pkg/report"
+	"cardconjurer-automation/pkg/scryfall"
 	"context"
 	"flag"
 	"fmt"
@@ -16,10 +18,11 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"net/http"
-	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -55,23 +58,36 @@ func watchSignals(sigCh <-chan os.Signal, done <-chan struct{}, logger *zap.Suga
 	}
 }
 
-const defaultBaseURL = "https://cardconjurer.app/"
+// userAgentFor returns the Scryfall User-Agent for a build: the main module
+// version when known, else scryfall.DefaultUserAgent (go run / go build in the
+// repo reports "(devel)" or nothing).
+func userAgentFor(info *debug.BuildInfo, ok bool) string {
+	if !ok || info == nil {
+		return scryfall.DefaultUserAgent
+	}
+	v := info.Main.Version
+	if v == "" || v == "(devel)" {
+		return scryfall.DefaultUserAgent
+	}
+	return "cardconjurer-automation/" + v
+}
 
-// resolveBaseURL validates the --base-url flag: after trimming whitespace it
-// must be an absolute http or https URL with a host.
-func resolveBaseURL(raw string) (string, error) {
-	s := strings.TrimSpace(raw)
-	u, err := url.Parse(s)
-	if err != nil {
-		return "", fmt.Errorf("base url %q: %w", raw, err)
+// bottomLineSettings turns the --bottom-text flag into the pipeline settings.
+// set is whether the flag was given explicitly: an explicit empty value means
+// no bottom line, a flag that was not given keeps the renderer default.
+func bottomLineSettings(value string, set bool) (text string, none bool) {
+	if set && strings.TrimSpace(value) == "" {
+		return "", true
 	}
-	if u.Scheme != "http" && u.Scheme != "https" {
-		return "", fmt.Errorf("base url %q must start with http:// or https://", raw)
+	return value, false
+}
+
+// validateWorkers rejects a --workers value below 1.
+func validateWorkers(n int) error {
+	if n < 1 {
+		return fmt.Errorf("--workers must be at least 1, got %d", n)
 	}
-	if u.Hostname() == "" {
-		return "", fmt.Errorf("base url %q has no host", raw)
-	}
-	return s, nil
+	return nil
 }
 
 // resolveCardback validates the --cardback flag. An empty value means no common
@@ -105,25 +121,34 @@ func run() int {
 	defer logger.Sync()
 	sugar := logger.Sugar()
 
-	baseUrl := flag.String("base-url", defaultBaseURL, "CardConjurer base URL (absolute http or https URL)")
-	headless := flag.Bool("headless", false, "Run Chrome without a visible window (default: visible window)")
 	output := flag.String("output", "", "Path to the output directory for cards")
 	input := flag.String("input", "", "Path to the artwork directory")
 	cardsFilter := flag.String("cards-filter", "", "Card filter (optional, comma separated)")
-	workers := flag.Int("workers", 2, "Number of workers")
+	workers := flag.Int("workers", runtime.NumCPU(), "Number of parallel renderers")
 	skipExisting := flag.Bool("skip-existing", false, "Skip existing cards in the output directory")
 	cardback := flag.String("cardback", "", "Path to the common cardback image used for all slots without their own back (optional)")
+	darkText := flag.Bool("dark-text-on-white", false, "Draw black text instead of white on white cards")
+	modernTap := flag.Bool("modern-tap", false, "Use the modern tap symbol instead of the old-style one")
+	bottomText := flag.String("bottom-text", render.DefaultBottomLine, "Text of the second bottom line; an explicitly empty or whitespace-only value omits it")
+	scryfallCache := flag.String("scryfall-cache", "", "Scryfall cache directory (default: <user cache dir>/cardconjurer-automation/scryfall)")
 	flag.Parse()
 
-	// Validate before anything is created or any browser opens.
+	bottomSet := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "bottom-text" {
+			bottomSet = true
+		}
+	})
+	bottomLine, noBottomLine := bottomLineSettings(*bottomText, bottomSet)
+
+	// Validate before anything is created.
+	if err := validateWorkers(*workers); err != nil {
+		sugar.Errorw("Invalid --workers", "error", err)
+		return report.ExitFailure
+	}
 	cardbackPath, err := resolveCardback(*cardback)
 	if err != nil {
 		sugar.Errorw("Invalid --cardback", "error", err)
-		return report.ExitFailure
-	}
-	baseURLValue, err := resolveBaseURL(*baseUrl)
-	if err != nil {
-		sugar.Errorw("Invalid --base-url", "error", err)
 		return report.ExitFailure
 	}
 	if cardbackPath == "" {
@@ -198,19 +223,37 @@ func run() int {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	ccCfg := &cardconjurer.Config{
-		Workers:            *workers,
-		BaseUrl:            baseURLValue,
-		Headless:           *headless,
-		InputArtworkFolder: *input,
-		OutputCardsFolder:  *output,
-		ProjectName:        projectName,
-		SkipExistingCards:  *skipExisting,
+	buildInfo, biOK := debug.ReadBuildInfo()
+	sfClient, err := scryfall.New(scryfall.Config{
+		UserAgent: userAgentFor(buildInfo, biOK),
+		CacheDir:  *scryfallCache,
+	}, sugar)
+	if err != nil {
+		sugar.Errorw("Could not create Scryfall client", "error", err)
+		return report.ExitFailure
 	}
 
-	cc, err := cardconjurer.New(ccCfg, sugar, cardList)
+	var renderOpts []render.Option
+	if *darkText {
+		renderOpts = append(renderOpts, render.WithDarkTextOnWhite())
+	}
+	if *modernTap {
+		renderOpts = append(renderOpts, render.WithModernTapSymbol())
+	}
+
+	pl, err := pipeline.New(pipeline.Config{
+		Workers:       *workers,
+		ArtworkFolder: *input,
+		OutputFolder:  *output,
+		ProjectName:   projectName,
+		SkipExisting:  *skipExisting,
+		RenderOptions: renderOpts,
+		BottomLine:    bottomLine,
+		NoBottomLine:  noBottomLine,
+		Scryfall:      sfClient,
+	}, sugar, cardList)
 	if err != nil {
-		sugar.Errorw("Could not create CardConjurer", "error", err)
+		sugar.Errorw("Could not create the render pipeline", "error", err)
 		return report.ExitFailure
 	}
 
@@ -222,7 +265,7 @@ func run() int {
 	defer signal.Stop(sigCh)
 	sigDone := make(chan struct{})
 	defer close(sigDone)
-	go watchSignals(sigCh, sigDone, sugar, cc.Stop, cancel, func() { signal.Stop(sigCh) }, &interrupted)
+	go watchSignals(sigCh, sigDone, sugar, pl.Stop, cancel, func() { signal.Stop(sigCh) }, &interrupted)
 
 	mpcCfg := &mpc.Config{
 		ProjectPath: filepath.Dir(csvFile),
@@ -243,12 +286,12 @@ func run() int {
 	wg.Add(3)
 	go func() {
 		defer wg.Done()
-		cc.Run(ctx)
+		pl.Run(ctx)
 	}()
 	go func() {
 		defer wg.Done()
 		defer close(toMPC)
-		for r := range cc.GetOutputChan() {
+		for r := range pl.GetOutputChan() {
 			results = append(results, r)
 			toMPC <- r
 		}

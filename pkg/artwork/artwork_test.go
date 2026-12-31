@@ -1,4 +1,4 @@
-package cardconjurer
+package artwork
 
 import (
 	"os"
@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestFindArtwork(t *testing.T) {
+func TestFind(t *testing.T) {
 	tests := []struct {
 		name      string
 		files     []string // names ending in "/" are directories
@@ -48,7 +48,7 @@ func TestFindArtwork(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			got, sanitized, err := findArtwork(dir, tc.face)
+			got, sanitized, err := Find(dir, tc.face)
 			if len(tc.errParts) > 0 {
 				if err == nil {
 					t.Fatalf("expected error, got %q", got)
@@ -74,11 +74,11 @@ func TestFindArtwork(t *testing.T) {
 	}
 }
 
-func TestFindArtworkFolders(t *testing.T) {
-	if got, _, err := findArtwork("", "Island"); got != "" || err != nil {
+func TestFindFolders(t *testing.T) {
+	if got, _, err := Find("", "Island"); got != "" || err != nil {
 		t.Errorf("empty folder: %q, %v", got, err)
 	}
-	if got, _, err := findArtwork(filepath.Join(t.TempDir(), "missing"), "Island"); got != "" || err != nil {
+	if got, _, err := Find(filepath.Join(t.TempDir(), "missing"), "Island"); got != "" || err != nil {
 		t.Errorf("missing folder: %q, %v", got, err)
 	}
 }

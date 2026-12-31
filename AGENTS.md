@@ -1,9 +1,11 @@
 # cardconjurer-automation
 
-Renders Magic: The Gathering proxy cards in bulk. It reads a decklist, drives the
-CardConjurer web app (https://cardconjurer.app/) in Chrome with chromedp, swaps in
-custom artwork, downloads the rendered PNGs, and writes an MPC Autofill XML order
-so the cards can be printed at MakePlayingCards.
+Renders Magic: The Gathering proxy cards in bulk. It reads a decklist, looks the
+printings up on Scryfall, renders each card natively in the 7th edition frame (custom
+artwork first, else Scryfall's `art_crop`), writes one PNG per card with MPC bleed,
+and writes an MPC Autofill XML order so the cards can be printed at MakePlayingCards.
+The old path that drove the CardConjurer web app with chromedp (`pkg/cardconjurer`)
+is no longer used by the CLI and is removed in phase 3 (`docs/design-renderer.md`).
 
 ## Layout
 
@@ -11,8 +13,13 @@ so the cards can be printed at MakePlayingCards.
 |---|---|
 | `main.go` | CLI entry point (flags, project naming, wiring of the pipeline) |
 | `pkg/decklist_parser` | CSV decklist -> `common.CardInfo` |
-| `pkg/common` | Shared `CardInfo` interface |
-| `pkg/cardconjurer` | Worker pool; each worker owns one Chrome instance and renders cards (`load_card.go`, `visuals.go`, `download.go`, `browser.go`) |
+| `pkg/common` | Shared `CardInfo` interface, file naming |
+| `pkg/scryfall` | Rate-limited, cached Scryfall client: batch lookup, `art_crop`, mapping to `render.Card` |
+| `pkg/artwork` | Finds the custom artwork file for a card face |
+| `pkg/render` | Native 7th edition renderer, embedded assets, golden image tests |
+| `pkg/pipeline` | Worker pool: lookup -> artwork -> render -> atomic PNG write, one `report.Result` per card |
+| `pkg/report` | Result statuses, run summary, exit code |
+| `pkg/cardconjurer` | LEGACY chromedp automation of cardconjurer.app, unused by the CLI, removed in phase 3 |
 | `pkg/mpc` | Builds the MPC Autofill XML order from rendered cards |
 | `pkg/api` | HTTP API for the web UI (stub, `serve()` in `main.go` is disabled) |
 | `frontend/` | Angular 20 + Angular Material web UI (early scaffold) |
@@ -21,13 +28,15 @@ so the cards can be printed at MakePlayingCards.
 
 ## Pipeline
 
-CSV -> `decklist_parser` -> card list (filtered by `--cards-filter`) -> `cardconjurer.Run`
-(N workers: import card -> add margin -> replace artwork -> remove set symbol -> download)
+CSV -> `decklist_parser` -> card list (filtered by `--cards-filter`) -> `pipeline.Run`
+(one batch Scryfall lookup, then N workers: artwork -> render -> write PNG)
 -> output channel -> `mpc.Run` writes `<project>.xml` next to the CSV.
+Only Scryfall layout `normal` is supported; other layouts fail clearly.
 
-CLI: `go run . [--base-url https://cardconjurer.app/] [--headless] [--workers 2] [--skip-existing] [--cards-filter "A,B"] [--cardback back.png] path/to/deck.csv`
-(`--base-url` defaults to `https://cardconjurer.app/` and must be an absolute http(s) URL;
-`--headless` defaults to false, i.e. a visible Chrome window.)
+CLI: `go run . [--workers N] [--skip-existing] [--cards-filter "A,B"] [--cardback back.png] [--input artworks/] [--output cards/] [--dark-text-on-white] [--modern-tap] [--bottom-text "..."] [--scryfall-cache dir] path/to/deck.csv`
+(`--workers` defaults to the number of CPUs; `--bottom-text` defaults to
+`Proxy - not for sale`, an explicit empty or whitespace-only value omits the line; `--scryfall-cache`
+defaults to `<user cache dir>/cardconjurer-automation/scryfall`.)
 
 ## Commands
 
