@@ -82,6 +82,8 @@ server and browser (needs the human: `go run . serve` + `npm start`, or a built
 | 59 | L | `pkg/pipeline.Config.Render` takes no context, so a hard stop (server shutdown) only takes effect between cards. Fine for the current renderer speed. | `pkg/pipeline` |
 | 60 | L | Toolbar title does not link back to `/`. | `frontend/src/app/components/base-layout` |
 | 61 | L | `pkg/api` test files `edge_test.go` / `edge2_test.go` are named after test rounds; merge into `api_test.go` or rename by topic (e.g. `validation_test.go`) when the package is next touched (like #49). | `pkg/api/*_test.go` |
+| 63 | L | Material Icons font is loaded from the Google Fonts CDN (`frontend/src/index.html`); offline, the job grid badges and form icons show as text. Self-host the font or use inline SVGs. | `frontend/src/index.html` |
+| 64 | L | Live job grid (2026-12-31): pending cards are not split into queued vs. rendering (user chose frontend-only). A `rendering` status would need a pipeline start callback and a new SSE event. Layout with 100+ tiles not checked in a real browser. | `pkg/pipeline`, `pkg/api`, `frontend/src/app/features/job` |
 | 62 | L | Docker (`make start`): image build, start, `/api/defaults`, `/` and a clean stop are verified; a real render job in the container is not (Scryfall cache writes into the `/cache` volume as the host UID, PNG/XML ownership in `projects/`, XML paths usable by MPC Autofill on the host). Base images pinned by tag, not digest; `hadolint` not run (not installed). | `deploy/`, `Makefile` |
 
 - `frontend/dist` is a stale starter build until `npm run build` is run.

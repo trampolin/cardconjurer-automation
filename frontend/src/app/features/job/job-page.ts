@@ -1,8 +1,7 @@
-import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
-import { MatExpansionModule } from '@angular/material/expansion';
+import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { CardEvent, Job } from '../../core/api/api.models';
@@ -11,7 +10,7 @@ import { JobEvent, JobEventsService } from '../../core/job-events.service';
 
 @Component({
   selector: 'app-job-page',
-  imports: [NgTemplateOutlet, RouterLink, MatButtonModule, MatExpansionModule, MatProgressBarModule],
+  imports: [RouterLink, MatButtonModule, MatIconModule, MatProgressBarModule],
   templateUrl: './job-page.html',
   styleUrl: './job-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -37,11 +36,6 @@ export class JobPage {
     const j = this.job();
     return j && j.total > 0 ? (this.finished() / j.total) * 100 : 0;
   });
-  protected readonly available = computed(() =>
-    (this.job()?.cards ?? []).filter(
-      (c) => (c.status === 'rendered' || c.status === 'skipped') && c.thumbnailUrl && c.imageUrl,
-    ),
-  );
 
   constructor() {
     this.api

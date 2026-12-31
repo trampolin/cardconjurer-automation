@@ -13,6 +13,7 @@ in the same change.
 | Form | Decklist as multiline text or CSV file upload; project name; checkboxes Skip existing, Dark text on white, Modern tap symbol; text fields Bottom text and Cards filter; number Workers; Cardback image upload. RUN button. |
 | While running | Live progress via Server-Sent Events: progress bar, per-card status, Stop button (graceful stop). |
 | Results page | Summary counts, Download XML, thumbnail grid of all available (rendered or skipped) cards; clicking a thumbnail opens the full-size PNG. |
+| Live grid (2026-12-31, replaces the separate progress list and results grid) | The card grid shows every card from the moment the job page opens and fills in as SSE `card` events arrive. Pending cards: card-shaped grey placeholder tile with name, set and collector number plus a spinner (no queued/rendering distinction; the API has none). Rendered and skipped cards: the thumbnail with a small checkmark badge in the bottom right corner. Failed cards: the placeholder tile with the error message on it and an error badge in the bottom right corner. Not processed cards: dimmed placeholder without a spinner and a small "not processed" badge. The per-card text status list is removed. |
 
 ## Server
 
@@ -258,7 +259,7 @@ job is `done` and `xml.written` is true.
 | Route | Page |
 |---|---|
 | `/` | Form (new run). On 202, navigate to `/jobs/{id}`. On `job_running`, show the message with a link to `/jobs/{jobId}` |
-| `/jobs/:id` | While `running`/`stopping`: progress bar (`total - pending` of `total`), per-card status list, Stop button. When `done`: summary counts, Download XML button (if `xml.url`), thumbnail grid of available cards (click opens `imageUrl` in a new tab), link back to `/` for a new run |
+| `/jobs/:id` | Always: the live card grid with one tile per `Job.cards` entry in decklist order (see "Live grid" above); tiles with an `imageUrl` open it in a new tab on click. While `running`/`stopping`: progress bar (`total - pending` of `total`) and Stop button above the grid. When `done`: summary counts, Download XML button (if `xml.url`), XML error if any, link back to `/` for a new run, above the grid |
 
 Routes are lazy-loaded. Reloading `/jobs/:id` works while the server process lives
 (the SSE `snapshot` restores the page); an unknown id shows a "job not found" message.

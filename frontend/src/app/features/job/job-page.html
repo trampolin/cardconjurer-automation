@@ -29,7 +29,6 @@
           Stop
         </button>
       </div>
-      <ng-container *ngTemplateOutlet="statusList" />
     } @else {
       <p data-testid="summary">
         {{ j.summary.rendered }} rendered, {{ j.summary.skipped }} skipped,
@@ -45,38 +44,57 @@
       @if (j.xml.error) {
         <div class="error" role="alert" data-testid="xml-error">XML order: {{ j.xml.error }}</div>
       }
-
-      <div class="grid">
-        @for (c of available(); track c.index) {
-          <a class="thumb" [href]="c.imageUrl" target="_blank" rel="noopener">
-            <img [src]="c.thumbnailUrl" [alt]="c.name" loading="lazy" width="375" height="525" />
-            <span>{{ c.name }}</span>
-          </a>
-        }
-      </div>
-
-      <mat-expansion-panel>
-        <mat-expansion-panel-header>
-          <mat-panel-title>Card status</mat-panel-title>
-        </mat-expansion-panel-header>
-        <ng-container *ngTemplateOutlet="statusList" />
-      </mat-expansion-panel>
     }
 
-    <ng-template #statusList>
-      <ul class="status-list" data-testid="status-list">
-        @for (c of job()!.cards; track c.index) {
-          <li>
-            <span class="name">{{ c.count }}× {{ c.name }}</span>
-            <span class="set">{{ c.set }} {{ c.collectorNumber }}</span>
-            <span class="status status-{{ c.status }}">{{ c.status }}</span>
-            @if (c.error) {
-              <span class="err">{{ c.error }}</span>
+    <div class="grid" data-testid="grid">
+      @for (c of j.cards; track c.index) {
+        <div class="tile-wrap" data-testid="card-tile" [attr.data-status]="c.status">
+          @if (c.status === 'rendered' || c.status === 'skipped') {
+            @if (c.imageUrl && c.thumbnailUrl) {
+              <a class="tile" [href]="c.imageUrl" target="_blank" rel="noopener"
+                 [attr.aria-label]="c.name + ', opens full image in a new tab'">
+                <img [src]="c.thumbnailUrl" alt="" loading="lazy" width="375" height="525" />
+                <span class="badge ok" data-testid="badge" role="img"
+                      [attr.aria-label]="c.status === 'skipped' ? 'Skipped (already rendered)' : 'Rendered'">
+                  <mat-icon aria-hidden="true">check_circle</mat-icon>
+                </span>
+              </a>
+            } @else {
+              <div class="tile placeholder">
+                <span class="ph-name" aria-hidden="true">{{ c.name }}</span>
+                <span class="ph-set">{{ c.set }} {{ c.collectorNumber }}</span>
+                <span class="badge ok" data-testid="badge" role="img"
+                      [attr.aria-label]="c.status === 'skipped' ? 'Skipped (already rendered)' : 'Rendered'">
+                  <mat-icon aria-hidden="true">check_circle</mat-icon>
+                </span>
+              </div>
             }
-          </li>
-        }
-      </ul>
-    </ng-template>
+          } @else {
+            <div class="tile placeholder" [class.dim]="c.status === 'not_processed'">
+              <span class="ph-name" aria-hidden="true">{{ c.name }}</span>
+              <span class="ph-set">{{ c.set }} {{ c.collectorNumber }}</span>
+              @if (c.status === 'pending') {
+                <span class="spinner" data-testid="spinner" aria-hidden="true"></span>
+                <span class="visually-hidden" data-testid="pending-text">Pending</span>
+              }
+              @if (c.error) {
+                <span class="ph-error" data-testid="card-error" [title]="c.error">{{ c.error }}</span>
+              }
+              @if (c.status === 'failed') {
+                <span class="badge err" data-testid="badge" role="img" aria-label="Failed">
+                  <mat-icon aria-hidden="true">error</mat-icon>
+                </span>
+              } @else if (c.status === 'not_processed') {
+                <span class="badge off" data-testid="badge" role="img" aria-label="Not processed">
+                  <mat-icon aria-hidden="true">block</mat-icon>
+                </span>
+              }
+            </div>
+          }
+          <span class="caption">{{ c.count }}× {{ c.name }}</span>
+        </div>
+      }
+    </div>
   } @else if (error()) {
     <div class="error" role="alert" data-testid="error">{{ error() }}</div>
   } @else {
