@@ -17,8 +17,9 @@ import (
 
 // Planeswalkers (Scryfall layout "normal" with "Planeswalker" in the type line) keep the
 // normal 7th edition frame; the rules box holds the loyalty abilities, each with a
-// vector shield for its cost over the left frame edge and a thin divider line between
-// abilities. The starting loyalty is drawn on a shield at the bottom right. The geometry
+// vector shield for its cost at the left edge of the rules box (about 11 px at 1500 wide
+// from the left frame edge) and a thin divider line between
+// abilities. The starting loyalty is drawn on a shield at the P/T box, slightly raised. The geometry
 // is ported from CardConjurer's versionPlaneswalker.js / packPlaneswalkerSeventh.js;
 // ability heights are computed from the text instead of being entered by hand. The
 // shields themselves are drawn by us (pwshield.go) in a vintage style.
@@ -191,8 +192,8 @@ func pwDividerYs(tops, heights []float64) []float64 {
 }
 
 // drawPlaneswalker lays out and draws the ability blocks, the dividers, the cost shields
-// and the starting loyalty. tex is the frame texture of the card (the frame PNG at card
-// size), which fills the shields.
+// and the starting loyalty. tex is the rules box texture of the card (the frame image of
+// the rules layer at card size), which fills the shields.
 func (e *env) drawPlaneswalker(dst *image.RGBA, pc *pwCard, tex *image.RGBA) error {
 	W, H := float64(e.w), float64(e.h)
 	measure := e.measurer(fontPlantin)

@@ -8,10 +8,12 @@ import (
 )
 
 // Vintage loyalty shields, drawn as vectors (no image assets): plus points up, minus
-// points down, neutral ("0" and the starting loyalty) is flat. A shield is filled with
-// the card's own frame texture, darkened so that it stands out from the frame, and has a
-// thin black outline and a small bevel (light edge top/left, dark edge bottom/right) like
-// the 7th edition art box. There is no gloss or gradient.
+// points down, neutral ("0" and the starting loyalty) is flat. A shield is an opaque plate:
+// it is filled with a patch of the card's rules box texture (the frame image of the first
+// rules layer, patch around (0.5 W, 1560/2100 H), moved with each shield and multiplied by
+// 0.92), so it does not continue the texture around it. It has a 4.5 px black outline, a
+// 6 px raised bevel (light edge top/left, dark edge bottom/right) and a small drop
+// shadow. There is no gloss or gradient.
 
 // Sizes (fractions of the card width / height) and style values (pixels at 1500 wide).
 const (
