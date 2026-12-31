@@ -82,6 +82,7 @@ server and browser (needs the human: `go run . serve` + `npm start`, or a built
 | 59 | L | `pkg/pipeline.Config.Render` takes no context, so a hard stop (server shutdown) only takes effect between cards. Fine for the current renderer speed. | `pkg/pipeline` |
 | 60 | L | Toolbar title does not link back to `/`. | `frontend/src/app/components/base-layout` |
 | 61 | L | `pkg/api` test files `edge_test.go` / `edge2_test.go` are named after test rounds; merge into `api_test.go` or rename by topic (e.g. `validation_test.go`) when the package is next touched (like #49). | `pkg/api/*_test.go` |
+| 62 | L | Docker (`make start`): image build, start, `/api/defaults`, `/` and a clean stop are verified; a real render job in the container is not (Scryfall cache writes into the `/cache` volume as the host UID, PNG/XML ownership in `projects/`, XML paths usable by MPC Autofill on the host). Base images pinned by tag, not digest; `hadolint` not run (not installed). | `deploy/`, `Makefile` |
 
 - `frontend/dist` is a stale starter build until `npm run build` is run.
 - Open decision: URL import from Moxfield/Archidekt (unofficial APIs) vs CSV upload only.

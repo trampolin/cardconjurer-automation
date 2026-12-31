@@ -1,0 +1,31 @@
+services:
+  cardconjurer:
+    image: cardconjurer-automation:local
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    # Run as the host user so files in projects/ belong to you. The Makefile sets
+    # UID and GID; run compose through make.
+    user: "${UID:?run via make: UID is not set}:${GID:?run via make: GID is not set}"
+    # Overrides the CMD of the image (deploy/Dockerfile); keep both in sync.
+    command:
+      - serve
+      - --addr=0.0.0.0:8080
+      - --frontend-dir=/app/frontend
+      - --scryfall-cache=/cache
+      - "--projects-dir=${PROJECTS_DIR:?run via make: PROJECTS_DIR is not set}"
+    ports:
+      # Local only: the API has no authentication.
+      - "127.0.0.1:8080:8080"
+    volumes:
+      # Same absolute path as on the host, so PNG paths in the MPC XML work on the host.
+      # The Makefile sets PROJECTS_DIR to the absolute path of ./projects.
+      - type: bind
+        source: "${PROJECTS_DIR:?run via make: PROJECTS_DIR is not set}"
+        target: "${PROJECTS_DIR:?run via make: PROJECTS_DIR is not set}"
+      - scryfall-cache:/cache
+    # The server waits up to 30 s for a running job, then 10 s for HTTP shutdown.
+    stop_grace_period: 45s
+
+volumes:
+  scryfall-cache:

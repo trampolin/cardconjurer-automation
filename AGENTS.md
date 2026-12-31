@@ -24,6 +24,8 @@ removed in phase 3 (`docs/design-renderer.md`).
 | `pkg/mpc` | Builds the MPC Autofill XML order from rendered cards |
 | `pkg/api` | HTTP API for the web UI (`go run . serve`): jobs, SSE progress, images, thumbnails, XML, SPA serving; contract in `docs/api.md` |
 | `frontend/` | Angular 20 + Angular Material web UI: form page `/`, job page `/jobs/:id` |
+| `deploy/` | Container setup: `Dockerfile` (node -> Go -> distroless), `Dockerfile.dockerignore`, `compose.yaml`, `README.md` |
+| `Makefile` | `make start` / `make stop` / `make logs` / `make build` for the container |
 | `projects/` | Local user data (CSV, artworks, rendered cards). Gitignored, never commit, never delete |
 | `docs/` | Design docs. `docs/api.md` is the backend/frontend API contract, `docs/backlog.md` lists known issues |
 
@@ -42,7 +44,8 @@ defaults to `<user cache dir>/cardconjurer-automation/scryfall`.)
 Web UI: `go run . serve [--addr 127.0.0.1:8080] [--projects-dir projects] [--frontend-dir frontend/dist/frontend/browser] [--scryfall-cache dir]`
 serves the API and the built Angular app; a web run writes to
 `<projects-dir>/<project>/` like the CLI layout. In development run `npm start` in
-`frontend/` (proxies `/api` to `:8080`).
+`frontend/` (proxies `/api` to `:8080`). In Docker: `make start` (http://127.0.0.1:8080),
+`make stop`; see `deploy/README.md`.
 
 ## Commands
 

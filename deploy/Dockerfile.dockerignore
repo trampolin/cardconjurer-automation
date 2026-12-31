@@ -1,0 +1,17 @@
+.git
+.gitignore
+.idea/
+.opencode/
+projects/
+artworks/
+cards/
+frontend/node_modules
+frontend/dist
+frontend/.angular
+/cardconjurer-automation
+*.test
+*.out
+deploy/
+docs/
+.env*
+**/.DS_Store

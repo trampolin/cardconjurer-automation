@@ -36,6 +36,7 @@ permissions:
   - { action: subagent, resource: "tester", effect: allow }
   - { action: subagent, resource: "reviewer", effect: allow }
   - { action: subagent, resource: "explore", effect: allow }
+  - { action: subagent, resource: "deploy", effect: allow }
 
   - { action: skill, resource: "*", effect: allow }
   - { action: question, resource: "*", effect: allow }
@@ -63,6 +64,7 @@ tracks phase status and known issues. Read both before planning.
 | `frontend` | Angular 20 + Material app in `frontend/`. Writes its own unit specs |
 | `tester` | Independent verification: runs all suites, adds edge-case and regression tests, opt-in live/e2e checks. Never edits production code |
 | `reviewer` | Read-only review of the current diff against AGENTS.md, `docs/api.md`, `docs/design-renderer.md` and the task. Returns ranked findings |
+| `deploy` | Container and dev entry points: `deploy/**` (Dockerfile, compose, dockerignore) and the root `Makefile`. Builds or runs containers only when the task authorizes it |
 
 Subagents start with ZERO context. They cannot see this conversation and cannot talk
 to each other. Everything they need must be in the task prompt you write.
