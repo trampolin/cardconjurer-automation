@@ -292,6 +292,59 @@ describe('JobPage', () => {
       expect(el.querySelector('a.tile img')?.getAttribute('alt')).toBe('');
     });
 
+    it('keeps every tile the same size and the error text scrollable and focusable', () => {
+      const long = 'card "Harmonized Trio // Brainstorm (SOS #52)": render: unsupported card: layout "prepare" '.repeat(12);
+      load(makeJob({
+        cards: [
+          makeCard({ index: 0, status: 'rendered', imageUrl: '/i', thumbnailUrl: '/t' }),
+          makeCard({ index: 1, status: 'failed', error: long }),
+          makeCard({ index: 2, status: 'pending' }),
+          makeCard({ index: 3, status: 'not_processed', error: long }),
+          makeCard({ index: 4, status: 'rendered' }),
+        ],
+      }));
+      const tiles = Array.from(el.querySelectorAll<HTMLElement>('.tile'));
+      expect(tiles.length).toBe(5);
+      const h = tiles.map((t) => t.getBoundingClientRect().height);
+      const w = tiles.map((t) => t.getBoundingClientRect().width);
+      h.forEach((v, i) => {
+        expect(Math.abs(v - h[0])).toBeLessThan(1);
+        expect(Math.abs(w[i] - w[0])).toBeLessThan(1);
+      });
+      expect(Math.abs(h[0] / w[0] - 525 / 375)).toBeLessThan(0.01);
+      const err = q('card-error')!;
+      expect(err.getAttribute('tabindex')).toBe('0');
+      expect(err.getAttribute('aria-label')).toBe('Error message');
+      expect(err.getAttribute('role')).toBe('region');
+      expect(err.getAttribute('title')).toBe(long);
+      expect(err.textContent).toContain('Harmonized Trio');
+    });
+
+    it('keeps tiles the same size in narrow and wide grids and scrolls the long error', () => {
+      const long = 'render: unsupported card: layout "prepare" '.repeat(30);
+      load(makeJob({
+        cards: [
+          makeCard({ index: 0, status: 'rendered', imageUrl: '/i', thumbnailUrl: '/t' }),
+          makeCard({ index: 1, status: 'failed', error: long }),
+        ],
+      }));
+      const grid = el.querySelector<HTMLElement>('[data-testid="grid"]')!;
+      for (const width of ['170px', '260px', '700px']) {
+        grid.style.width = width;
+        const tiles = Array.from(el.querySelectorAll<HTMLElement>('.tile')).map((t) => t.getBoundingClientRect());
+        expect(tiles.length).toBe(2);
+        expect(Math.abs(tiles[1].height - tiles[0].height)).withContext(width).toBeLessThan(1);
+        expect(Math.abs(tiles[1].width - tiles[0].width)).withContext(width).toBeLessThan(1);
+        expect(Math.abs(tiles[1].height / tiles[1].width - 525 / 375)).withContext(width).toBeLessThan(0.01);
+      }
+      const err = q('card-error') as HTMLElement;
+      expect(err.scrollHeight).toBeGreaterThan(err.clientHeight);
+      expect(getComputedStyle(err).overflowY).toBe('auto');
+      expect(getComputedStyle(err).getPropertyValue('-webkit-line-clamp')).not.toBe('4');
+      const tile = err.closest('.tile') as HTMLElement;
+      expect(err.getBoundingClientRect().bottom).toBeLessThanOrEqual(tile.getBoundingClientRect().bottom);
+    });
+
     it('shows a placeholder with the checkmark for a rendered card without URLs', () => {
       load(makeJob({ cards: [makeCard({ index: 0, status: 'rendered' })] }));
       expect(el.querySelector('[data-testid="card-tile"] a')).toBeNull();

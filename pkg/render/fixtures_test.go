@@ -67,4 +67,10 @@ var fixtures = []struct {
 		OracleText:    "{T}: Add {C}.",
 		ColorIdentity: []string{}, Artist: "Raoul Vitale",
 	}},
+	{"choose-your-weapon", Card{
+		Name: "Choose Your Weapon", ManaCost: "{2}{G}", TypeLine: "Instant",
+		OracleText: "Choose one \u2014\n\u2022 Two-Weapon Fighting \u2014 Double target creature's power and toughness until end of turn.\n\u2022 Archery \u2014 This spell deals 5 damage to target creature with flying.",
+		FlavorText: "\"Move it, Varis, or I'll pick one for you!\"\n\u2014Ellywick Tumblestrum",
+		Colors:     []string{"G"}, ColorIdentity: []string{"G"}, Artist: "Olivier Bernard",
+	}},
 }

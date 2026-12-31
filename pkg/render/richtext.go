@@ -167,13 +167,25 @@ var abilityWordExemptions = map[string]bool{
 // italicMask marks the bytes of a rules paragraph that are italic: reminder text in
 // parentheses and an ability word before " — " (CardConjurer, creator-23.js:4802).
 // An unclosed "(" does not start italics (the text after it stays roman).
+// On a modal bullet line (leading "•" plus spaces/tabs) the ability/flavor-word rule
+// applies to the text after the bullet.
 func italicMask(p string) []bool {
 	mask := make([]bool, len(p))
-	if idx := strings.Index(p, " \u2014 "); idx > 0 {
-		prefix := p[:idx]
+	// A modal bullet line: the bullet and following spaces stay roman, the rule
+	// applies to the text after them.
+	base := 0
+	if strings.HasPrefix(p, "\u2022") {
+		base = len("\u2022")
+		for base < len(p) && (p[base] == ' ' || p[base] == '\t') {
+			base++
+		}
+	}
+	if idx := strings.Index(p, " \u2014 "); idx > base {
+		prefix := p[base:idx]
+		// The bullet check only matters for a doubled bullet "•• X — ", which stays roman.
 		if !strings.ContainsAny(prefix, "\"(\u201c{") && !abilityWordExemptions[prefix] &&
 			!strings.HasPrefix(prefix, "Choose") && !strings.HasPrefix(prefix, "\u2022") {
-			for i := 0; i < idx; i++ {
+			for i := base; i < idx; i++ {
 				mask[i] = true
 			}
 		}

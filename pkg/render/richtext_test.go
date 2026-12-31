@@ -123,6 +123,16 @@ func TestTokenizeRulesParagraph(t *testing.T) {
 			[]string{"_Landfall", "·", "\u2014", "·", "Draw", "·", "a", "·", "card."}},
 		{"choose one is roman", "Choose one \u2014 Draw.",
 			[]string{"Choose", "·", "one", "·", "\u2014", "·", "Draw."}},
+		{"bullet flavor word", "\u2022 Archery \u2014 Deal 5.",
+			[]string{"\u2022", "·", "_Archery", "·", "\u2014", "·", "Deal", "·", "5."}},
+		{"bullet multi-word flavor", "\u2022 Two-Weapon Fighting \u2014 Go.",
+			[]string{"\u2022", "·", "_Two-Weapon", "_·", "_Fighting", "·", "\u2014", "·", "Go."}},
+		{"bullet without dash", "\u2022 Draw a card.",
+			[]string{"\u2022", "·", "Draw", "·", "a", "·", "card."}},
+		{"bullet with brace prefix", "\u2022 {2}{R} \u2014 Draw.",
+			[]string{"\u2022", "·", "{2}", "{r}", "·", "\u2014", "·", "Draw."}},
+		{"bullet with reminder", "\u2022 Scry 1 (Look.)",
+			[]string{"\u2022", "·", "Scry", "·", "1", "·", "_(Look.)"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -132,6 +142,44 @@ func TestTokenizeRulesParagraph(t *testing.T) {
 			}
 			if got := describe(segs); !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("got  %q\nwant %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestItalicMaskBullet(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want string // the italic bytes, concatenated
+	}{
+		{"no space after bullet", "\u2022Archery \u2014 x", "Archery"},
+		{"tab after bullet", "\u2022\tArchery \u2014 x", "Archery"},
+		{"empty prefix", "\u2022 \u2014 x", ""},
+		{"bullet only", "\u2022", ""},
+		{"bullet and spaces only", "\u2022  ", ""},
+		{"multi-byte flavor word", "\u2022 Pr\u00e9cis \u00c9lan \u2014 x", "Pr\u00e9cis \u00c9lan"},
+		{"choose prefix", "\u2022 Choose a mode \u2014 x", ""},
+		{"exempt prefix", "\u2022 Equip \u2014 x", ""},
+		{"double bullet", "\u2022 \u2022 Archery \u2014 x", ""},
+		{"quote in prefix", "\u2022 \"Hi\" \u2014 x", ""},
+		{"reminder after flavor word", "\u2022 Archery \u2014 x (y)", "Archery(y)"},
+		{"bullet not leading, dash prefix", "Draw. \u2022 Archery \u2014 x", "Draw. \u2022 Archery"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			mask := italicMask(tc.in)
+			if len(mask) != len(tc.in) {
+				t.Fatalf("mask len %d, want %d", len(mask), len(tc.in))
+			}
+			var got []byte
+			for i, m := range mask {
+				if m {
+					got = append(got, tc.in[i])
+				}
+			}
+			if string(got) != tc.want {
+				t.Errorf("italic = %q, want %q", got, tc.want)
 			}
 		})
 	}
