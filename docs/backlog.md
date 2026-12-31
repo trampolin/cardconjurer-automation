@@ -167,6 +167,13 @@ Status: scaffold only.
     `window.__ccSearchStarted/__ccSearchDone`, not by the option count.
   - Collectors match exactly (case-insensitive) first, then by a unique
     leading-zero-stripped match (`07` = `7`, Warn log).
+- Agent config: proposed native V2 replacements for `opencode.json` and
+  `.opencode/agents/*.md` are staged in `docs/agent-proposals/` (2026-12-31, reviewed).
+  They fix the protection gap (agent allows overriding global denies for
+  `pkg/render/assets/`), pin Playwright MCP, deny Code Mode for subagents and update
+  the prompts for the native renderer. Copy them over (see its README), then remove
+  this item and the outdated notes below. The tester's "Permission denied: shell" in
+  two sessions (2026-12-31) is unexplained.
 - Agent config: `@playwright/mcp@latest` is unpinned (pin to a tested version).
   Unverified whether opencode's shell scanner treats `>` redirects as separate
   resources or strips `VAR=value` prefixes before matching. Config still uses V1
