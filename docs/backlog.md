@@ -17,7 +17,7 @@ for decisions and phases.
 | 3. Remove `pkg/cardconjurer`, chromedp, `--base-url`, `--headless` | done (2026-12-31): package, `cardconjurer-ui` skill, chromedp deps and the old mana glyphs removed; `pkg/api` decoupled |
 | 4. Fidelity iterations | not started |
 | 5. PDF sheets (`pkg/sheet`) | not started |
-| 6. More layouts (DFC, split, adventure, hybrid, planeswalker, set symbol) | not started |
+| 6. More layouts (DFC, split, adventure, hybrid, planeswalker, set symbol) | not started; inventory of all uncovered layouts and symbols in `docs/special-layouts.md` |
 
 The chromedp-specific items (#25, #30-#33, #35-#37) were dropped with
 `pkg/cardconjurer` in phase 3 (#30, the back-name search mismatch, is obsolete: the
@@ -36,6 +36,8 @@ pipeline.
 | 43 | L | Unused land frame variants (`lAlliances`, `lMirage`, ...) are embedded and add to the binary size. Keep if a land-style option is planned, otherwise drop from `go:embed`. | `pkg/render/assets.go` |
 | 44 | L | No `Warm()`/preload for the asset caches; the first card of each frame pays the decode/rasterize cost. Consider for the phase-2 worker pool. | `pkg/render/assets.go` |
 | 45 | L | Basic-land glyph fill colors for W/U/B/R/C were picked by the backend from the land frames, only Forest (G) was compared with a real 7ED card. Check against real 7ED Plains/Island/Swamp/Mountain scans. | `pkg/render/basic.go` (`basicGlyphColors`) |
+| 65 | M | Planeswalkers have Scryfall layout `normal`, so they do not fail clearly as `docs/design-renderer.md` intends: they render as a normal card, loyalty abilities as plain rules text, and the `loyalty` value is dropped (not in `scryfall.Card` or `render.Card`). Should fail with `ErrUnsupported` until the planeswalker frame exists. Same silent path for dungeons, attractions and sticker sheets (`docs/special-layouts.md`, section B). Found 2026-12-31. | `pkg/scryfall/card.go` (`ToRenderCard`) |
+| 66 | L | `{P}` is Scryfall's Bloomburrow pawprint, but `symbolKey` maps it to `p.svg`, the generic Phyrexian glyph; wrong symbol, no error. `{PW}` and `{½}` have files (`planeswalker.svg`, `half.svg`) but no mapping. Full list in `docs/special-layouts.md`. | `pkg/render/richtext.go` (`symbolKey`) |
 
 ## Scryfall client (`pkg/scryfall`)
 

@@ -133,6 +133,8 @@ later:
 5. **PDF sheets** (`pkg/sheet`, separate command).
 6. **More layouts**: DFC (transform/modal), split, adventure, hybrid/Phyrexian mana,
    planeswalker (CardConjurer has `packPlaneswalkerSeventh.js`), custom set symbol.
+   Full inventory of uncovered layouts, silently mis-rendered `normal` cards and
+   unmapped symbols: `docs/special-layouts.md`.
 
 ## Spike fixtures (Scryfall, fetched 2026-12-31)
 
