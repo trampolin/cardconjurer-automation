@@ -228,12 +228,19 @@ func buildTexts(c Card, o options, spec frameSpec, basic bool) ([]fieldText, err
 			shadowX: 0.002, shadowY: 0.0015, align: alignCenter, oneLine: true}, pt)
 	}
 
+	// On a planeswalker with a starting loyalty shield the footer lines use a narrower
+	// centered box that ends left of the shield.
+	artBoxF, botBoxF := artistBox, bottomBox
+	if pw && strings.TrimSpace(c.Loyalty) != "" {
+		artBoxF, botBoxF = pwFooterBox(artistBox), pwFooterBox(bottomBox)
+	}
+
 	if artist := strings.TrimSpace(c.Artist); artist != "" {
 		p, err := one("Illus. "+artist, false)
 		if err != nil {
 			return nil, err
 		}
-		add(fieldStyle{box: artistBox, size: artistSize, font: fontPlantin, color: light,
+		add(fieldStyle{box: artBoxF, size: artistSize, font: fontPlantin, color: light,
 			shadowX: 0.0021, shadowY: 0.0015, align: alignCenter, oneLine: true}, p)
 	}
 
@@ -246,7 +253,7 @@ func buildTexts(c Card, o options, spec frameSpec, basic bool) ([]fieldText, err
 		if err != nil {
 			return nil, err
 		}
-		add(fieldStyle{box: bottomBox, size: bottomSize, font: fontPlantin, color: light,
+		add(fieldStyle{box: botBoxF, size: bottomSize, font: fontPlantin, color: light,
 			shadowX: 0.0014, shadowY: 0.001, align: alignCenter, oneLine: true}, p)
 	}
 	return out, nil

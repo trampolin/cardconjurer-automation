@@ -278,12 +278,32 @@ func (e *env) drawCostShield(dst, tex *image.RGBA, cost string, cy float64, ink 
 	return e.drawCenteredText(dst, pwCostText(e.fonts[fontPlantin], cost), fx, fy, pwShieldFill*w, pwCostSize*H, ink)
 }
 
-// pwLoyaltyCenter is the center of the starting loyalty shield: the P/T box center.
+// pwLoyaltyCenter is the center of the starting loyalty shield: the P/T box center,
+// moved up by pwLoyaltyRaise of the card height.
 func pwLoyaltyCenter(w, h int) (cx, cy float64) {
-	return (ptBox.x + ptBox.w/2) * float64(w), (ptBox.y + ptBox.h/2) * float64(h)
+	return (ptBox.x + ptBox.w/2) * float64(w), (ptBox.y + ptBox.h/2 - pwLoyaltyRaise) * float64(h)
 }
 
-// drawLoyalty draws the starting loyalty on a flat shield at the P/T box center.
+// pwFooterGap is the gap between the footer lines and the left edge of the loyalty shield
+// (10 px at 1500 wide).
+const pwFooterGap = 10.0 / cardPxW
+
+// pwFooterBox narrows a footer line box (artist, bottom line) so that it stays centered on
+// the card and its right edge ends pwFooterGap left of the starting-loyalty shield
+// (outline included): x 0.1926, w 0.6148 for the 0.1 / 0.8 boxes. A box that is already
+// narrower stays as it is.
+func pwFooterBox(b fbox) fbox {
+	right := ptBox.x + ptBox.w/2 - pwLoyaltyShieldW/2 - pwFooterGap
+	half := right - 0.5
+	if 2*half >= b.w {
+		return b
+	}
+	b.x, b.w = 0.5-half, 2*half
+	return b
+}
+
+// drawLoyalty draws the starting loyalty on a flat shield at the P/T box center, raised by
+// pwLoyaltyRaise (see pwLoyaltyCenter).
 func (e *env) drawLoyalty(dst, tex *image.RGBA, loyalty string, ink color.Color) error {
 	W, H := float64(e.w), float64(e.h)
 	cx, cy := pwLoyaltyCenter(e.w, e.h)

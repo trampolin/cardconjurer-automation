@@ -493,6 +493,85 @@ func TestElspethFixture(t *testing.T) {
 	}
 }
 
+// frameEdges measures the outer edge of the colored frame of a rendered card: the first
+// non-black pixel from the left (row y = 600) and from the bottom (column x = 1000), in
+// card pixels. The black outer border of the card is not part of the frame.
+func frameEdges(t *testing.T, img *image.RGBA) (left, bottom int) {
+	t.Helper()
+	bx, by := bleedPx(cardPxW, cardPxH)
+	probeY, probeX := cardPxH*600/2100, cardPxW*1000/1500 // fractions of the card size
+	lit := func(c color.RGBA) bool { return max(c.R, c.G, c.B) > 40 }
+	left, bottom = -1, -1
+	for x := 0; x < cardPxW; x++ {
+		if lit(img.RGBAAt(bx+x, by+probeY)) {
+			left = x
+			break
+		}
+	}
+	for y := cardPxH - 1; y >= 0; y-- {
+		if lit(img.RGBAAt(bx+probeX, by+y)) {
+			bottom = y + 1
+			break
+		}
+	}
+	return left, bottom
+}
+
+// A long custom bottom line also stays left of the loyalty shield with a small gap.
+func TestLongBottomLineClearOfLoyaltyShield(t *testing.T) {
+	r := New()
+	c := pwJace
+	c.Artist = ""
+	c.BottomLine = strings.Repeat("Proxy - not for sale. ", 6)
+	only, err := r.Render(c, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	noBottom, err := r.Render(c, nil, WithoutBottomLine())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cx, _ := pwLoyaltyCenter(cardPxW, cardPxH)
+	shieldLeft := cx - pwLoyaltyShieldW*cardPxW/2
+	footer := image.Rect(0, int(bottomBox.y*cardPxH)-4, cardPxW, cardPxH)
+	box, ok := diffBox(only, noBottom, footer)
+	if !ok {
+		t.Fatal("bottom line not drawn")
+	}
+	if gap := shieldLeft - float64(box.Max.X); gap < 8 {
+		t.Errorf("bottom line ends at x %d, gap to the shield %.1f px, want at least 8", box.Max.X, gap)
+	}
+}
+
+// The shields keep a small gap (8-15 px at 1500 px wide) to the outer edge of the frame:
+// the ability shields on the left, the starting-loyalty shield (with its drop shadow)
+// at the bottom, and the ability shields stay clear of the text box.
+func TestShieldGapsToFrameEdge(t *testing.T) {
+	img, err := New().Render(pwJace, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	left, bottom := frameEdges(t, img)
+	if left < 0 || bottom < 0 {
+		t.Fatalf("frame edges not found: left %d bottom %d", left, bottom)
+	}
+	cx := pwCostX * cardPxW
+	w := pwCostShieldW * cardPxW
+	leftGap := cx - w/2 - float64(left)
+	_, ly := pwLoyaltyCenter(cardPxW, cardPxH)
+	bottomGap := float64(bottom) - (ly + pwLoyaltyShieldH*cardPxH/2 + pwDropPx)
+	t.Logf("frame edge left %d bottom %d; gap left %.1f bottom %.1f", left, bottom, leftGap, bottomGap)
+	if leftGap < 8 || leftGap > 15 {
+		t.Errorf("left gap %.1f px, want 8-15", leftGap)
+	}
+	if bottomGap < 8 || bottomGap > 15 {
+		t.Errorf("bottom gap %.1f px, want 8-15", bottomGap)
+	}
+	if right := cx + w/2 + pwDropPx; right >= 0.18*cardPxW {
+		t.Errorf("ability shields reach x %.1f, want < 0.18 W", right)
+	}
+}
+
 func TestNoShieldWithoutLoyalty(t *testing.T) {
 	r := New()
 	cx, cy := pwLoyaltyCenter(cardPxW, cardPxH)

@@ -15,14 +15,21 @@ import (
 
 // Sizes (fractions of the card width / height) and style values (pixels at 1500 wide).
 const (
-	pwCostX          = 0.1027 // center x of the ability shields (CardConjurer's cost text x)
-	pwCostShieldW    = 0.098  // ability shield size: about the body of CardConjurer's shields
+	// The shield column sits 0.0070 W right of CardConjurer's cost text x (0.1027): the
+	// leftmost shield pixel is then about 11 px (at 1500 wide) from the outer left edge
+	// of the frame at x = 80, and the right edge (with drop shadow) stays below x 0.18 W.
+	pwCostX          = 0.1097
+	pwCostShieldW    = 0.098 // ability shield size: about the body of CardConjurer's shields
 	pwCostShieldH    = 0.048
 	pwCostSize       = 0.030  // font size of the cost numbers
 	pwLoyaltyShieldW = 0.1233 // starting loyalty shield (flat), centered on the P/T box
 	pwLoyaltyShieldH = 0.058
-	pwLoyaltySize    = 0.036
-	pwShieldFill     = 0.62 // the number shrinks if its ink is wider than this share of the shield width
+	// The loyalty shield is raised by 0.0017 H (about 3.6 px at 2100 high) from the P/T box
+	// center: its bottom incl. drop shadow is then about 11.6 px above the outer bottom
+	// edge of the frame at y = 2017.
+	pwLoyaltyRaise = 0.0017
+	pwLoyaltySize  = 0.036
+	pwShieldFill   = 0.62 // the number shrinks if its ink is wider than this share of the shield width
 
 	pwOutlinePx = 4.5  // black outline width
 	pwBevelPx   = 6.0  // bevel offset (width of the light and dark edge bands)
