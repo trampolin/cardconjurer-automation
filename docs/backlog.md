@@ -13,7 +13,7 @@ for decisions and phases.
 |---|---|
 | 0. Setup: CardConjurer assets in `pkg/render/assets/`, reference JS in `docs/reference/cardconjurer/` | done |
 | 1. Spike `pkg/render` with golden images | done (2026-12-31), review fix rounds 1-2 applied |
-| 2. Scryfall client, art fallback, CLI wiring | not started |
+| 2. Scryfall client, art fallback, CLI wiring | in progress: `pkg/scryfall` client (lookup, cache, rate limit, `art_crop`, mapping to `render.Card`); art fallback and CLI wiring not started |
 | 3. Remove `pkg/cardconjurer`, chromedp, `--base-url`, `--headless` | not started |
 | 4. Fidelity iterations | not started |
 | 5. PDF sheets (`pkg/sheet`) | not started |
@@ -35,6 +35,18 @@ automation and become obsolete in phase 3; they are not worth fixing any more.
 | 44 | L | No `Warm()`/preload for the asset caches; the first card of each frame pays the decode/rasterize cost. Consider for the phase-2 worker pool. | `pkg/render/assets.go` |
 | 45 | L | Basic-land glyph fill colors for W/U/B/R/C were picked by the backend from the land frames, only Forest (G) was compared with a real 7ED card. Check against real 7ED Plains/Island/Swamp/Mountain scans. The unused `assets/symbols/old/old{w,u,b,r,g}.svg` can be deleted. | `pkg/render/basic.go` (`basicGlyphColors`) |
 | 46 | L | Outdated comment: `CardStem` "is the MPC <id>", but `pkg/mpc` writes the absolute PNG path as `<id>` (`mpc.go:123`). Fix the comment. | `pkg/common/naming.go:94-95` |
+
+## Scryfall client (`pkg/scryfall`)
+
+Added 2026-12-31 (reviewed, two fix rounds). Not wired into the CLI yet (rest of phase 2).
+
+| # | Sev | Issue | Where |
+|---|---|---|---|
+| 47 | L | The unlock func returned by `keyLocks.lock` is not idempotent: a second call can steal another holder's token or block, and drives the refcount negative. Latent (the only caller uses `defer unlock()` once). Wrap it in `sync.Once`. | `pkg/scryfall/lookup.go` (`keyLocks`) |
+| 48 | L | Accepted: a goroutine that already passed `waitUnblocked` can still send one request right after another goroutine got a 429 (at most one or two extra requests under the 2/s and 10/s limiters). Closing it fully needs serialized requests. Add a comment saying it is accepted. Also comment why the 429 block uses `time.Now()` and not the cache clock `c.now`. | `pkg/scryfall/client.go` (`doAPI`, `setBlocked`) |
+| 49 | L | Test files are named after review rounds (`fix_test.go`, `probe_test.go`, `probe3_test.go`, `round2_test.go`, `edge_test.go`). Rename by topic (e.g. `ratelimit_test.go`, `keylocks_test.go`, `lookup_test.go`, `artcrop_test.go`) when the package is next touched. | `pkg/scryfall/*_test.go` |
+| 50 | L | `DefaultUserAgent` is `cardconjurer-automation/0.1`; the CLI should set `Config.UserAgent` to the real build version when it wires the client. | `pkg/scryfall/client.go` |
+| 51 | L | Things the CLI wiring must handle: share one `Client` across all workers (limiters and the 429 block are per client); map rows with `LookupResult.For` (`ErrNotFound` -> CSV-line error, `Failed` -> retry later, never in a loop); `ToRenderCard` returns `render.ErrUnsupported` for non-`normal` layouts (summary); `ArtCrop` errors for multi-face cards; stale cache entries are served silently on chunk failure; log which cards used the `art_crop` fallback (low resolution). | `main.go` (future) |
 
 ## Core pipeline (Go)
 

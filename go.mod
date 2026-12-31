@@ -11,6 +11,7 @@ require (
 	github.com/srwiley/rasterx v0.0.0-20220730225603-2ab79fcdd4ef
 	go.uber.org/zap v1.27.0
 	golang.org/x/image v0.26.0
+	golang.org/x/time v0.14.0
 )
 
 require (

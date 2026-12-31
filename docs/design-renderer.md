@@ -1,6 +1,8 @@
 # Design: native 7th edition renderer
 
-Status: phase 1 (spike) done 2026-12-31 (`pkg/render`, reviewed, two fix rounds). Next: phase 2.
+Status: phase 1 (spike) done 2026-12-31 (`pkg/render`, reviewed, two fix rounds). Phase 2 in
+progress: `pkg/scryfall` client done 2026-12-31 (reviewed, two fix rounds); next are the
+art fallback and the CLI wiring.
 
 ## Goal
 
@@ -36,6 +38,15 @@ golden images.
 | Tap symbol | Old-style tap symbol (`symbols/oldtap.svg`) by default, option for the modern one. Colored mana symbols stay modern. |
 | Two-color land rules box | Keep the soft 40-60% gradient. |
 | Basic lands | No rules text; the mana glyph without its circle, centered in the rules box at about 0.28 x 0.20 of the card, filled with a per-color solid tint (Forest #2f7a45 matched to the real 7ED Forest, `pkg/render/assets/examples/7ed-328-forest.webp`; other colors derived from the land frames' rules-box border, not yet checked against real cards), with a subtle emboss (dark shadow bottom/right, light highlight top/left). The old-style symbol option was removed (2026-12-31): it rendered badly and real 7ED basics use the modern glyph shape. |
+
+### Scryfall client (user, 2026-12-31)
+
+| Topic | Decision |
+|---|---|
+| Scope of the first phase-2 change | `pkg/scryfall` only: rate-limited, cached client with batch lookup via `/cards/collection` (set + collector number), `art_crop` download, mapping of the card JSON to `render.Card`. Artwork resolution (custom file first) and CLI wiring follow in a separate change. |
+| Rate limiting | Scryfall etiquette (docs checked 2026-12-31): `User-Agent` + `Accept` on every request; `/cards/collection` and the other search-class endpoints at most 2/s, all other API endpoints at most 10/s, shared across goroutines; HTTP 429 pauses all API requests for at least 30 s (or `Retry-After` if longer) with a small bounded retry count; image downloads from `*.scryfall.io` with bounded concurrency. Limiter: `golang.org/x/time/rate` v0.14.0 (last version that supports `go 1.24`). |
+| Cache location | `os.UserCacheDir()/cardconjurer-automation/scryfall`, shared by all projects; configurable (tests use a temp dir). |
+| Cache lifetime | Card JSON: 7 days, then refetched. Images: kept until deleted, keyed by URL without the `?timestamp` cache buster. |
 
 ## Reference material
 
