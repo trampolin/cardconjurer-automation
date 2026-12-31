@@ -10,6 +10,7 @@ From the repo root:
 ```sh
 cp docs/agent-proposals/opencode.json opencode.json
 cp docs/agent-proposals/agents/*.md .opencode/agents/
+cp -R docs/agent-proposals/skills/. .opencode/skills/
 ```
 
 OpenCode reloads config on save; `/reload` forces it. Afterwards you can delete this
@@ -105,11 +106,25 @@ copy them):
 - Reviewer checklist gains rendering, dependencies and Scryfall etiquette;
   `cardconjurer-ui` skill is marked legacy-only everywhere.
 
+## Skills (`skills/`)
+
+All skills checked against the code on 2026-12-31. `cp -R` overwrites the six
+existing skills and adds one.
+
+| Skill | Change |
+|---|---|
+| `render-7ed` | **New.** `pkg/render`: API and options, output geometry, frame selection, text engine, basic land glyph, assets and caches, oksvg quirks, golden workflow (half-size goldens, tolerance, `-update` rules, visual review), how to add a layout. |
+| `go-conventions` | Current dependencies; pure packages do not log; per-key `sync.Once` caches; `go:embed` for assets; dependency rules (`go` directive, advisories); image vs XML goldens; Scryfall fixtures instead of network; no throwaway files; one command per call; `-race` timeout. |
+| `scryfall-api` | Field table for mapping to `render.Card` (incl. `colors` vs `color_identity`, Wastes type line), `art_crop` and image sizes, `card_faces` read rules, result order of `/cards/collection`, phase 2 plan and fixture list. Removed the "before any Chrome starts" framing. |
+| `decklist-formats` | Parser rules as implemented (BOM, first-row header only, trimming, validation errors, 3+ faces), naming functions, artwork lookup, known gap #34. |
+| `mpc-autofill-xml` | "Implications" (to-do list) replaced by what `pkg/mpc` actually does (absolute ids, `Local File`, decklist-order slots, backs, cardback, brackets, atomic write); note that the renderer keeps file names. |
+| `cardconjurer-ui` | Marked **legacy** in name and description; updated to the implemented state (search text, XHR hook, printing match, face/back rules, canvas fingerprint waits, per-worker downloads, lifecycle, CLI flags). |
+| `angular-conventions` | Product context for the native renderer, render options and card previews (bleed, aspect ratio), bundle budget, one command per call. |
+
+The agent prompts in `agents/` reference the new `render-7ed` skill.
+
 ## Not included (follow-ups)
 
-- **Skills** are still outdated (`cardconjurer-ui`, `decklist-formats`,
-  `mpc-autofill-xml`; see `docs/backlog.md`, Housekeeping). No agent can edit them
-  without your approval; they could be staged here the same way.
 - **AGENTS.md** still describes the chromedp pipeline as the main one. The
   orchestrator can update it directly; say the word.
 - The cause of the tester's "Permission denied: shell" in the last two sessions is

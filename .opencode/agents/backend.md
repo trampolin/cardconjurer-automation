@@ -134,6 +134,8 @@ applies to goldens that are no longer generated.
 - Read AGENTS.md conventions and the files named in the task.
 - Load the skills that apply:
   - `go-conventions` always.
+  - `render-7ed` for anything in `pkg/render`, or for mapping card data to
+    `render.Card`.
   - `scryfall-api` for card lookup, `pkg/scryfall` or anything calling
     api.scryfall.com.
   - `mpc-autofill-xml` for anything in `pkg/mpc`. Confirm the format against the

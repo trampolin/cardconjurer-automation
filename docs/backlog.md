@@ -34,6 +34,7 @@ automation and become obsolete in phase 3; they are not worth fixing any more.
 | 43 | L | Unused land frame variants (`lAlliances`, `lMirage`, ...) are embedded and add to the binary size. Keep if a land-style option is planned, otherwise drop from `go:embed`. | `pkg/render/assets.go` |
 | 44 | L | No `Warm()`/preload for the asset caches; the first card of each frame pays the decode/rasterize cost. Consider for the phase-2 worker pool. | `pkg/render/assets.go` |
 | 45 | L | Basic-land glyph fill colors for W/U/B/R/C were picked by the backend from the land frames, only Forest (G) was compared with a real 7ED card. Check against real 7ED Plains/Island/Swamp/Mountain scans. The unused `assets/symbols/old/old{w,u,b,r,g}.svg` can be deleted. | `pkg/render/basic.go` (`basicGlyphColors`) |
+| 46 | L | Outdated comment: `CardStem` "is the MPC <id>", but `pkg/mpc` writes the absolute PNG path as `<id>` (`mpc.go:123`). Fix the comment. | `pkg/common/naming.go:94-95` |
 
 ## Core pipeline (Go)
 
@@ -78,7 +79,6 @@ Status: scaffold only.
 - No root README (CSV format, flags incl. `--cardback`, base URL undocumented).
 - `requirements.txt` is a leftover from the deleted Python version; `.gitignore` is the
   Python template.
-- `go.mod` marks chi/cors as indirect (`go mod tidy`).
 - Local `port-to-go` branch is stale; `main` lacks the web UI work.
 - Go unit tests exist for `pkg/decklist_parser`, `pkg/mpc`, `pkg/common` (naming) and
   the pure parts of `pkg/cardconjurer` (workspace cleanup, download tracking, file
@@ -92,88 +92,19 @@ Status: scaffold only.
   They do not cover
   failed/cancelled downloads. The artwork test only checks that a valid PNG is
   produced, not that the custom art is visible.
-- Skill `decklist-formats` (lines 10-13) still describes the old parser ("No header
-  expected; rows whose first column is not an integer are skipped"). Since #12 was
-  fixed: optional header in the first row only, UTF-8 BOM stripped, later bad counts
-  or counts < 1 fail with file and line number. Agents cannot edit skills; update by
-  hand. Since #14/#19 were fixed (2026-12-30), the skill should also say: name, set and
-  collector are trimmed; an empty name, face, set or collector (or a set/collector
-  that `common.SanitizeToken` reduces to empty, e.g. `-`) fails with file and line;
-  names with 3+ faces are accepted (`NameFront` = first face, `NameBack` = remaining
-  faces joined with `" // "`, so CardConjurer searches the full name; all such cards
-  are split cards and render front only). The project name is
-  `common.SanitizeProjectName(<csv stem>)` (transliterated, fallback `project`).
-- Skills `cardconjurer-ui` and `mpc-autofill-xml` are outdated since #1-#3 were fixed
-  (2026-12-30). Update by hand: downloads now use
-  `browser.SetDownloadBehavior(AllowAndName).WithDownloadPath(<tmp>/cardconjurer-workerN-*/downloads).WithEventsEnabled(true)`;
-  `saveCard` waits for `EventDownloadProgress` `completed` for the GUID from
-  `EventDownloadWillBegin` (30 s timeout) and moves the file atomically to
-  `<OutputCardsFolder>/<project>_<name>_<set>_<collector>.png` (`common.CardFileName`);
-  `browserSession.close()` runs `chromedp.Cancel` -> ctx cancel -> allocator cancel ->
-  `os.RemoveAll` of the `os.MkdirTemp` dir. MPC `<id>` is `common.CardStem`
-  (`name_set_collector`), `<name>` is `common.CardFileName`.
-  Since #4/#6 were fixed (2026-12-30), `cardconjurer-ui` should also say:
-  - The printing is chosen by parsing the trailing `(SET #num)` of the
-    `#import-index` option text. The code sets `.value` and dispatches a `change`
-    event, because the inline `onchange="changeCardIndex();"` handler does not fire
-    on a plain value set. A missing printing fails the card (`ErrPrintingNotFound`).
-  - Import, margin and artwork each wrap their action in `waitForCanvasChange`.
-    It takes an in-page 64x90 FNV-1a fingerprint of `#previewCanvas`, waits for the
-    fingerprint to change, then waits until it is stable for 750 ms and `art.complete`
-    is true (`art` is read with a `typeof art !== 'undefined'` guard, not `window.art`,
-    since 2026-12-30).
-  - Two printings that share a Scryfall `illustration_id` render identically
-    (Seventh frame, set symbol removed).
-  The backend agent also reported that it could not read the `cardconjurer-ui` skill
-  file in fix round 2; check its path.
-  Since #7/#9 were fixed (2026-12-30), both skills are further outdated:
-  - `mpc-autofill-xml`: the "Implications" section is now implemented. Root `<order>`,
-    one `<card>` per distinct image with slot lists in decklist order, `<id>` =
-    absolute PNG path plus `<sourceType>Local File</sourceType>`, stock
-    `(S30) Standard Smooth`, quantity > 612 keeps the real quantity with bracket
-    612 and a warning, DFC backs in `<backs>` with the front's slots, optional
-    `<cardback>` from `--cardback`.
-  - `cardconjurer-ui`: CardConjurer lists one `#import-index` option per face (same
-    `(SET #num)`), and `scryfallCard[index].layout` holds the Scryfall layout. Cards
-    with `NameBack` search `"<front> // <back>"`; the face is picked by name
-    (`selectFaceOption`). Backs are rendered only for `transform`, `modal_dfc`,
-    `double_faced_token`, `reversible_card`, `battle`, into
-    `<project>_<back>_<set>_<collector>.png`, with artwork `<artworks>/<back name>.png`.
-    Skip-existing works per face.
-  Since #10 was fixed (2026-12-30), `cardconjurer-ui` should also say: `--base-url`
-  defaults to `https://cardconjurer.app/`; `--headless` (default off) sets
-  `Config.Headless`, which overrides chromedp's default headless flag and adds
-  `WindowSize(1920, 1080)` in headless mode only.
-  Since #11 was fixed (2026-12-30), `cardconjurer-ui` should also say: the import
-  tab is opened once (`openTab("import", "#import-name", "#autoFrame")`). Artwork
-  is resolved by `findArtwork` before the `art` tab is opened (faces without
-  artwork skip the tab): `<artworks>/<face name>.png` wins, otherwise the single
-  `.png` (any case) whose `SanitizeName(stem)` equals `SanitizeName(face name)`
-  (e.g. `sol_ring.png`, `Urza’s Tower.png`); several sanitized matches fail the
-  card; non-Latin names need the exact file. Skill line 54 ("`<front name>.png`")
-  is outdated.
-  Since #24/#26 were fixed (2026-12-30), `cardconjurer-ui` should also say:
-  - CardConjurer (`js/creator-23.js`, `importChanged` -> `fetchScryfallData`) puts
-    the `#import-name` value into
-    `https://api.scryfall.com/cards/search?order=released&include_extras=true&unique=prints&q=name%3D<value>%20lang%3Den`
-    unencoded (only spaces -> `_`) and uses only the first result page (175 cards).
-    With Import All Prints checked a 404 changes nothing (no options, no alert).
-    `importCard` replaces `#import-index` with one option per face,
-    `<name> (<SET> #<collector>)`, `value` = index into the response, then calls
-    `changeCardIndex()`. The List prints show as `(PLST #SNC-51)`.
-  - `loadCard` searches `<name>%20set:<set>%20cn:<collector>` first (literal `%20`
-    becomes a space; `%`, `&`, `#`, `+` are percent-escaped), then the plain name
-    (`findPrinting`). Completion is detected by an XHR hook counting
-    `window.__ccSearchStarted/__ccSearchDone`, not by the option count.
-  - Collectors match exactly (case-insensitive) first, then by a unique
-    leading-zero-stripped match (`07` = `7`, Warn log).
-- Agent config: proposed native V2 replacements for `opencode.json` and
-  `.opencode/agents/*.md` are staged in `docs/agent-proposals/` (2026-12-31, reviewed).
-  They fix the protection gap (agent allows overriding global denies for
-  `pkg/render/assets/`), pin Playwright MCP, deny Code Mode for subagents and update
-  the prompts for the native renderer. Copy them over (see its README), then remove
-  this item and the outdated notes below. The tester's "Permission denied: shell" in
-  two sessions (2026-12-31) is unexplained.
+- Skill notes: the details previously listed here (parser rules after #12/#14/#19,
+  downloads and lifecycle after #1-#3, printing match and canvas waits after #4/#6,
+  MPC order after #7/#9, CLI flags after #10, artwork lookup after #11, import search
+  after #24/#26) are now in the staged skills in `docs/agent-proposals/skills/`.
+- Agent config and skills: proposed native V2 replacements for `opencode.json`,
+  `.opencode/agents/*.md` and all `.opencode/skills/*/SKILL.md` (plus a new
+  `render-7ed` skill) are staged in `docs/agent-proposals/` (2026-12-31; agent files
+  reviewed). They fix the protection gap (agent allows overriding global denies for
+  `pkg/render/assets/`), pin Playwright MCP, deny Code Mode for subagents, update the
+  prompts for the native renderer, and bring every skill up to date with the code
+  (the per-fix skill notes that used to be listed here are folded into them). Copy
+  them over (see its README), then remove this item and the outdated notes below.
+  The tester's "Permission denied: shell" in two sessions (2026-12-31) is unexplained.
 - Agent config: `@playwright/mcp@latest` is unpinned (pin to a tested version).
   Unverified whether opencode's shell scanner treats `>` redirects as separate
   resources or strips `VAR=value` prefixes before matching. Config still uses V1

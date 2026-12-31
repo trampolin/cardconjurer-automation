@@ -1,18 +1,17 @@
 ---
 name: decklist-formats
-description: Decklist input formats for cardconjurer-automation - the current 4-column CSV (count,name,set,collector number), double-faced names with " // ", plus Moxfield and Archidekt text/CSV exports and their unofficial URL APIs. Use when parsing, validating or importing decklists, changing pkg/decklist_parser, or building the web UI decklist step.
+description: Decklist input formats for cardconjurer-automation - the implemented 4-column CSV (count,name,set,collector number) with header, BOM, trimming and validation rules, multi-face names with " // ", project and file naming, plus Moxfield and Archidekt text/CSV exports and their unofficial URL APIs. Use when parsing, validating or importing decklists, changing pkg/decklist_parser or pkg/common naming, or building the web UI decklist step.
 ---
 
 # Decklist formats
 
 ## Current format: 4-column CSV (implemented)
 
-Parser: `pkg/decklist_parser/decklist_parser.go`. No header expected; rows whose first
-column is not an integer are skipped (that is how a header row gets ignored today,
-silently). Exactly 4 fields per row (`reader.FieldsPerRecord = 4`); any other count
-fails the whole file.
+Parser: `pkg/decklist_parser/decklist_parser.go`, model `common.CardInfo`
+(`pkg/common/card_info.go`), naming `pkg/common/naming.go`.
 
 ```csv
+count,name,set,collector
 1,Adarkar Wastes,drc,144
 1,"Alexi, Zephyr Mage",pcy,28
 1,An Offer You Can't Refuse,plst,SNC-51
@@ -23,18 +22,46 @@ fails the whole file.
 
 | Column | Meaning | Notes |
 |---|---|---|
-| 1 count | copies | positive integer |
-| 2 name | card name | quote if it contains commas; double-faced and split cards use `Front // Back`; front name is what CardConjurer searches |
-| 3 set | set code | case-insensitive (`BRC` and `brc` both occur in real files); `GetFullName` uppercases it |
-| 4 collector number | string | may contain letters and dashes (`124p`, `SNC-51`) |
+| 1 count | copies | integer >= 1 |
+| 2 name | card name | quote if it contains commas; multi-face cards use `Front // Back` |
+| 3 set | set code | case-insensitive (`BRC` and `brc` both occur) |
+| 4 collector number | string | may contain letters, dashes, `★` (`124p`, `SNC-51`) |
 
-Edge cases to keep covered by tests: header row, blank lines, quoted names with
+Rules as implemented:
+- Exactly 4 fields per row (`FieldsPerRecord = 4`); any other count fails the file.
+- A UTF-8 BOM at the start is stripped.
+- Optional header: only the **first** row is skipped, and only if its count is not an
+  integer. A non-integer count later, or a count < 1, fails with file name and line.
+- Each face, the set and the collector are trimmed. An empty name, face, set or
+  collector fails; so does a set or collector that `common.SanitizeToken` reduces to
+  empty (e.g. `-`), because it would produce colliding file names.
+- Faces split on `" // "`: `NameFront` = first face, `NameBack` = the remaining faces
+  joined with `" // "` (3+ faces such as `Who // What // When // Where // Why` keep the
+  full rest). `Name` keeps the raw column.
+- Whether a card has a printed back is decided by the Scryfall `layout`
+  (`common.IsDoubleFacedLayout`), not by `//` (split, adventure and flip cards have
+  `//` but one physical face).
+
+Naming (single source of truth `pkg/common/naming.go`):
+- Project name = `common.SanitizeProjectName(<csv file stem>)`; fallback `project`.
+- `SanitizeName`: lowercase ASCII, diacritics transliterated (`ö` -> `o`, `æ` ->
+  `ae`), spaces -> `_`, other punctuation dropped; non-Latin scripts sanitize to empty.
+- `CardStem` = `<name>_<set>_<collector>` (MPC `<id>` stem), `CardFileName` =
+  `<project>_<stem>.png`; back face `CardStemBack` / `CardFileNameBack` (adds `_back`
+  if it would collide with the front).
+- Known gap (backlog #34): `SanitizeToken` drops punctuation, so `12` and `1-2` give
+  the same stem.
+
+Artwork lookup (legacy `findArtwork`, to be moved into the new pipeline):
+`<artworks>/<face name>.png` wins; otherwise the single `.png` (any case) whose
+sanitized stem equals the sanitized face name (`sol_ring.png`, `Urza’s Tower.png`);
+several matches fail the card; non-Latin names need the exact file. Without artwork
+the native pipeline (phase 2, not built yet) falls back to Scryfall `art_crop`.
+
+Edge cases to keep covered by tests: header row, BOM, blank lines, quoted names with
 commas, straight vs typographic apostrophes (`'` vs `’`), non-ASCII names
-(`Mjölnir`), trailing newline missing, `//` names, count > 1, the same name in two
-printings.
-
-This CSV is what Moxfield-style exports reduce to. Document it in the README and
-validate it explicitly (clear error with line number) rather than skipping silently.
+(`Mjölnir`, `Lim-Dûl`), missing trailing newline, `//` and 3+ face names, count > 1,
+the same name in two printings, punctuated collectors.
 
 ## Text decklists (not implemented)
 
@@ -69,6 +96,6 @@ Paste and upload of text/CSV exports is the safe default.
 
 ## Model
 
-Everything is parsed into `common.CardInfo` (count, full name, front and back names,
-sanitized names, set, collector number). New formats add a parser that produces the
-same model; the rest of the pipeline must not care about the source format.
+Everything is parsed into `common.CardInfo` (count, raw name, front and back names,
+set, collector number). New formats add a parser that produces the same model; the
+rest of the pipeline must not care about the source format.

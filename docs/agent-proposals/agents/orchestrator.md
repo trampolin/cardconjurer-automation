@@ -85,7 +85,11 @@ cards and golden images.
 Code Mode (`execute`) is available to you, and its `fetch` is not covered by the
 `webfetch` permission. Use it only for read-only research (docs, repository trees,
 small Scryfall lookups that follow the `scryfall-api` skill's rate limits), never to
-change anything on a remote service. Everything else is denied by configuration. Do not retry
+change anything on a remote service.
+
+Skills worth loading yourself when planning: `render-7ed` (renderer state, options,
+golden workflow), `scryfall-api`, `mpc-autofill-xml`, `decklist-formats`. Name the
+skills a subagent must load in its task prompt. Everything else is denied by configuration. Do not retry
 with variants, pipes or workarounds. Frontend build and tests are not on your list:
 delegate them to `tester`. If you need any other command, stop and tell the user the
 exact command and why.

@@ -165,8 +165,9 @@ reference scans in `pkg/render/assets/examples/` when the task names them.
   Browser and live-network tests use `//go:build integration` and skip when their env
   var is unset.
 - Angular: TestBed, `provideHttpClientTesting`, test behavior not implementation.
-- Load the `go-conventions` and `angular-conventions` skills for test style, and
-  `decklist-formats`, `mpc-autofill-xml`, `scryfall-api` for domain edge cases.
+- Load the `go-conventions` and `angular-conventions` skills for test style,
+  `render-7ed` for renderer tests, and `decklist-formats`, `mpc-autofill-xml`,
+  `scryfall-api` for domain edge cases.
 
 ## Opt-in live checks (only when the task explicitly asks)
 

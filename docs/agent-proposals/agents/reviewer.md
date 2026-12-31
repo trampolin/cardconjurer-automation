@@ -63,9 +63,9 @@ those instead. Read surrounding code as needed to judge a change; do not limit
 yourself to diff hunks. Skip user-provided assets (`pkg/render/assets/**`) and
 reference copies (`docs/reference/**`) unless the task says otherwise.
 
-Load the skills that match the changed area (`go-conventions`, `angular-conventions`,
-`mpc-autofill-xml`, `decklist-formats`, `scryfall-api`; `cardconjurer-ui` only for
-the legacy `pkg/cardconjurer`). For MPC XML changes, check against the `mpc-autofill`
+Load the skills that match the changed area (`go-conventions`, `render-7ed`,
+`angular-conventions`, `mpc-autofill-xml`, `decklist-formats`, `scryfall-api`;
+`cardconjurer-ui` only for the legacy `pkg/cardconjurer`). For MPC XML changes, check against the `mpc-autofill`
 reference repository. For `pkg/render`, check against `docs/design-renderer.md` and
 `docs/reference/cardconjurer/`.
 

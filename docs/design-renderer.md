@@ -66,7 +66,7 @@ golden images.
 | Type line | 0.1074 | 0.5486 | 0.7852 | 0.0543 | mplantin 0.032 | white, shadow (0.002, 0.0015) |
 | Rules + flavor | 0.128 | 0.6067 | 0.744 | 0.2724 | mplantin 0.0358 | black, shrink to fit, no flavor bar |
 | P/T | 0.8074 | 0.9043 | 0.1367 | 0.0429 | 0.0429 | centered, white, shadow |
-| Artist | 0.1 | 1908/2100 | 0.8 | 0.0267 | 0.0267 | `Illus. <artist>`, centered, white, shadow |
+| Artist | 0.1 | 1888/2100 | 0.8 | 0.0230 | 0.0230 | `Illus. <artist>`, centered, white, shadow; moved up from CardConjurer's 1908/2100, size 0.0267, so it clears the bottom line |
 | Bottom line | 0.1 | 1933/2100 | 0.8 | 0.0172 | 0.0172 | default text `Proxy - not for sale` (replaces the WotC copyright line) |
 
 Sizes are fractions of the card height; x/width of the card width, y/height of the card
