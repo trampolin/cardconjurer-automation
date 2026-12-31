@@ -33,7 +33,7 @@ automation and become obsolete in phase 3; they are not worth fixing any more.
 | 42 | L | `WithDarkTextOnWhite` affects frame letter `w` only. Artifact (`a`, light grey) cards probably have the same readability problem in print; consider extending the option when artifacts are reviewed. | `pkg/render/render.go`, `card.go` |
 | 43 | L | Unused land frame variants (`lAlliances`, `lMirage`, ...) are embedded and add to the binary size. Keep if a land-style option is planned, otherwise drop from `go:embed`. | `pkg/render/assets.go` |
 | 44 | L | No `Warm()`/preload for the asset caches; the first card of each frame pays the decode/rasterize cost. Consider for the phase-2 worker pool. | `pkg/render/assets.go` |
-| 45 | L | `rasterizeEvenOddSymbol` only supports the embedded `old/*.svg` structure (first fill color, `fill:rgb()` in style, self-closing `<circle>`). Documented; extend if more old-style symbols are added. | `pkg/render/assets.go` |
+| 45 | L | Basic-land glyph fill colors for W/U/B/R/C were picked by the backend from the land frames, only Forest (G) was compared with a real 7ED card. Check against real 7ED Plains/Island/Swamp/Mountain scans. The unused `assets/symbols/old/old{w,u,b,r,g}.svg` can be deleted. | `pkg/render/basic.go` (`basicGlyphColors`) |
 
 ## Core pipeline (Go)
 

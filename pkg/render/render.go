@@ -82,7 +82,7 @@ func (r *Renderer) Render(c Card, art image.Image, opts ...Option) (*image.RGBA,
 		return nil, fmt.Errorf("card %q: %w", c.Name, err)
 	}
 	if isBasic {
-		if err := r.drawBasicSymbol(card, basicSymbolFile(basicSym, o.oldBasicSymbol)); err != nil {
+		if err := r.drawBasicSymbol(card, basicSym); err != nil {
 			return nil, fmt.Errorf("card %q: %w", c.Name, err)
 		}
 	}
@@ -99,18 +99,29 @@ func (r *Renderer) Render(c Card, art image.Image, opts ...Option) (*image.RGBA,
 	return out, nil
 }
 
-// drawBasicSymbol draws the big mana symbol of a basic land centered in the watermark
-// box, scaled to fit while keeping its aspect ratio (the symbols are square).
-func (r *Renderer) drawBasicSymbol(dst *image.RGBA, file string) error {
-	b := basicWatermarkBox.px(cardPxW, cardPxH)
-	side := int(math.Round(math.Min(b.w, b.h)))
-	x := int(math.Round(b.x + (b.w-float64(side))/2))
-	y := int(math.Round(b.y + (b.h-float64(side))/2))
-	img, err := r.a.symbol(file, side, side)
+// drawBasicSymbol draws the big glyph of a basic land (the mana symbol without its
+// circle) centered in the rules box: a light highlight shifted up/left, a dark shadow
+// shifted down/right, then the glyph filled with the land's color.
+func (r *Renderer) drawBasicSymbol(dst *image.RGBA, sym string) error {
+	fill, ok := basicGlyphColors[sym]
+	if !ok {
+		return fmt.Errorf("no glyph color for symbol %q", sym)
+	}
+	m, err := r.a.glyph(sym, int(math.Round(basicGlyphFitW*cardPxW)), int(math.Round(basicGlyphFitH*cardPxH)))
 	if err != nil {
 		return err
 	}
-	draw.Draw(dst, image.Rect(x, y, x+side, y+side), img, image.Point{}, draw.Over)
+	b := rulesBox.px(cardPxW, cardPxH)
+	x := int(math.Round(b.x + (b.w-float64(m.Rect.Dx()))/2))
+	y := int(math.Round(b.y + (b.h-float64(m.Rect.Dy()))/2))
+	off := int(math.Round(basicEmbossOffset * cardPxW))
+	paint := func(dx, dy int, c color.NRGBA) {
+		rc := image.Rect(x+dx, y+dy, x+dx+m.Rect.Dx(), y+dy+m.Rect.Dy())
+		draw.DrawMask(dst, rc, image.NewUniform(c), image.Point{}, m, m.Rect.Min, draw.Over)
+	}
+	paint(-off, -off, color.NRGBA{0xff, 0xff, 0xff, basicHighlightAlpha})
+	paint(off, off, color.NRGBA{0, 0, 0, basicShadowAlpha})
+	paint(0, 0, fill)
 	return nil
 }
 

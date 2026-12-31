@@ -172,20 +172,17 @@ func TestModernTapOnlyAffectsTapCards(t *testing.T) {
 	}
 }
 
-func TestOldBasicSymbolWastesAndNonBasic(t *testing.T) {
+func TestNonBasicLandUnaffectedByBasicGlyph(t *testing.T) {
 	r := New()
-	wastes := Card{Name: "Wastes", TypeLine: "Basic Land", Artist: "A"}
-	if !pixEqual(mustRender(t, r, wastes), mustRender(t, r, wastes, WithOldBasicLandSymbol())) {
-		t.Error("Wastes must keep the modern symbol with WithOldBasicLandSymbol")
-	}
-	nb := fixtures[5].card
-	if !pixEqual(mustRender(t, r, nb), mustRender(t, r, nb, WithOldBasicLandSymbol())) {
-		t.Error("non-basic land changed by WithOldBasicLandSymbol")
-	}
-	for _, tl := range []string{"Plains", "Island", "Swamp", "Mountain", "Forest"} {
-		c := Card{Name: tl, TypeLine: "Basic Land \u2014 " + tl, Artist: "A"}
-		if pixEqual(mustRender(t, r, c), mustRender(t, r, c, WithOldBasicLandSymbol())) {
-			t.Errorf("%s: old symbol identical to modern", tl)
+	a := mustRender(t, r, Card{Name: "X", TypeLine: "Land \u2014 Forest", Artist: "A"})
+	b := mustRender(t, r, Card{Name: "X", TypeLine: "Land", Artist: "A"})
+	bx, by := bleedPx(cardPxW, cardPxH)
+	rb := rulesBox.rect(cardPxW, cardPxH).Add(image.Pt(bx, by))
+	for y := rb.Min.Y; y < rb.Max.Y; y++ {
+		for x := rb.Min.X; x < rb.Max.X; x++ {
+			if a.RGBAAt(x, y) != b.RGBAAt(x, y) {
+				t.Fatalf("rules area differs at %d,%d: glyph drawn for a non-basic land", x, y)
+			}
 		}
 	}
 }
@@ -236,8 +233,8 @@ func TestConcurrentMixedOptionsDeterministic(t *testing.T) {
 		{fixtures[1].card, []Option{WithDarkTextOnWhite()}},
 		{fixtures[3].card, []Option{WithModernTapSymbol()}},
 		{fixtures[5].card, []Option{WithoutBottomLine()}},
-		{fixtures[6].card, []Option{WithOldBasicLandSymbol()}},
 		{fixtures[6].card, nil},
+		{fixtures[7].card, nil},
 	}
 	want := make([]*image.RGBA, len(jobs))
 	for i, j := range jobs {

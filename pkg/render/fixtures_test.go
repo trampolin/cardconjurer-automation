@@ -8,7 +8,6 @@ var variantFixtures = []struct {
 }{
 	{"serra-angel-dark", fixtures[1].card, []Option{WithDarkTextOnWhite()}},
 	{"wrath-of-god-dark", fixtures[2].card, []Option{WithDarkTextOnWhite()}},
-	{"forest-old-symbol", fixtures[6].card, []Option{WithOldBasicLandSymbol()}},
 }
 
 // fixtures are the spike cards (Scryfall data, fetched 2026-12-31).
@@ -57,5 +56,15 @@ var fixtures = []struct {
 		Name: "Forest", TypeLine: "Basic Land \u2014 Forest",
 		OracleText:    "({T}: Add {G}.)",
 		ColorIdentity: []string{"G"}, Artist: "D. J. Cleland-Hura",
+	}},
+	{"island", Card{
+		Name: "Island", TypeLine: "Basic Land \u2014 Island",
+		OracleText:    "({T}: Add {U}.)",
+		ColorIdentity: []string{"U"}, Artist: "Eric Peterson",
+	}},
+	{"wastes", Card{
+		Name: "Wastes", TypeLine: "Basic Land",
+		OracleText:    "{T}: Add {C}.",
+		ColorIdentity: []string{}, Artist: "Raoul Vitale",
 	}},
 }

@@ -35,7 +35,7 @@ golden images.
 | Rules text size | Keep CardConjurer's starting size (shrinks only when needed). |
 | Tap symbol | Old-style tap symbol (`symbols/oldtap.svg`) by default, option for the modern one. Colored mana symbols stay modern. |
 | Two-color land rules box | Keep the soft 40-60% gradient. |
-| Basic lands | No rules text; a big mana symbol centered in the rules box (like 7ED Forest), bounds from CardConjurer's basic watermark `{x:0.3354, y:0.6239, w:0.33, h:0.2386}`. Modern symbol by default, old-style as option. |
+| Basic lands | No rules text; the mana glyph without its circle, centered in the rules box at about 0.28 x 0.20 of the card, filled with a per-color solid tint (Forest #2f7a45 matched to the real 7ED Forest, `pkg/render/assets/examples/7ed-328-forest.webp`; other colors derived from the land frames' rules-box border, not yet checked against real cards), with a subtle emboss (dark shadow bottom/right, light highlight top/left). The old-style symbol option was removed (2026-12-31): it rendered badly and real 7ED basics use the modern glyph shape. |
 
 ## Reference material
 

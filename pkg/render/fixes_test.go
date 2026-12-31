@@ -125,12 +125,6 @@ func TestBasicLandSymbol(t *testing.T) {
 			t.Errorf("basicLandSymbol(%q) = %q, %v; want %q, %v", tc.typeLine, got, ok, tc.want, tc.ok)
 		}
 	}
-	if f := basicSymbolFile("g", true); f != "old/oldg" {
-		t.Errorf("old file = %q", f)
-	}
-	if f := basicSymbolFile("c", true); f != "c" {
-		t.Errorf("wastes file = %q, want modern", f)
-	}
 }
 
 func TestBasicLandDrawsNoText(t *testing.T) {
@@ -155,7 +149,7 @@ func TestBasicLandDrawsNoText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := basicWatermarkBox.px(cardPxW, cardPxH)
+	b := rulesBox.px(cardPxW, cardPxH)
 	bx, by := bleedPx(cardPxW, cardPxH)
 	cx, cy := bx+int(b.x+b.w/2), by+int(b.y+b.h/2)
 	differs := false
@@ -287,34 +281,6 @@ func TestOnceCacheComputesOncePerKey(t *testing.T) {
 	wg.Wait()
 	if n := calls.Load(); n != 2 {
 		t.Errorf("computed %d times, want 2 (once per key)", n)
-	}
-}
-
-func TestOldSymbolsHaveGlyphHole(t *testing.T) {
-	for _, k := range []string{"w", "u", "b", "r", "g"} {
-		img, err := symbolImage("old/old"+k, 120, 120)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if img.RGBAAt(0, 0).A != 0 {
-			t.Errorf("old %s: corner must be transparent", k)
-		}
-		ring := img.RGBAAt(8, 60)
-		if ring.A != 255 {
-			t.Errorf("old %s: ring pixel = %v, want opaque", k, ring)
-		}
-		diff := 0
-		for y := 20; y < 100; y++ {
-			for x := 20; x < 100; x++ {
-				c := img.RGBAAt(x, y)
-				if c.A == 255 && absInt(int(c.R)-int(ring.R)) > 100 {
-					diff++
-				}
-			}
-		}
-		if diff < 200 {
-			t.Errorf("old %s: only %d glyph pixels contrast with the ring, the glyph hole is missing", k, diff)
-		}
 	}
 }
 

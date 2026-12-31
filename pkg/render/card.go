@@ -50,7 +50,6 @@ type options struct {
 	artFill         color.Color
 	darkTextOnWhite bool
 	modernTap       bool
-	oldBasicSymbol  bool
 }
 
 // Option customizes Render.
@@ -83,11 +82,4 @@ func WithDarkTextOnWhite() Option {
 // (the default).
 func WithModernTapSymbol() Option {
 	return func(o *options) { o.modernTap = true }
-}
-
-// WithOldBasicLandSymbol draws the big mana symbol of basic lands in the old style
-// (symbols/old) instead of the modern one (the default). {C} (Wastes) has no old style
-// and stays modern.
-func WithOldBasicLandSymbol() Option {
-	return func(o *options) { o.oldBasicSymbol = true }
 }

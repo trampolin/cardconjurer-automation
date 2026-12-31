@@ -6,11 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"image/color"
 	"image/draw"
 	"image/png"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -81,6 +79,7 @@ type assets struct {
 	frames  onceCache[frameKey, *image.RGBA]
 	masks   onceCache[frameKey, []uint8]
 	symbols onceCache[symKey, *image.RGBA]
+	glyphs  onceCache[symKey, *image.Alpha]
 
 	fontsOnce sync.Once
 	fontMap   map[fontID]*opentype.Font
@@ -225,6 +224,12 @@ func rasterizeMask(svg string, w, h int) ([]uint8, error) {
 
 // rasterizeSVG draws an SVG scaled to w x h pixels.
 func rasterizeSVG(data []byte, w, h int) (*image.RGBA, error) {
+	return rasterizeSVGAt(data, w, h, 0, 0, float64(w), float64(h))
+}
+
+// rasterizeSVGAt draws an SVG into a w x h image with the SVG's view box mapped to the
+// rectangle at (tx, ty) of size tw x th pixels (which may extend beyond the image).
+func rasterizeSVGAt(data []byte, w, h int, tx, ty, tw, th float64) (*image.RGBA, error) {
 	// IgnoreErrorMode skips unsupported elements (editor metadata) silently; WarnErrorMode
 	// would print them with the standard logger.
 	icon, err := oksvg.ReadIconStream(bytes.NewReader(data), oksvg.IgnoreErrorMode)
@@ -232,7 +237,7 @@ func rasterizeSVG(data []byte, w, h int) (*image.RGBA, error) {
 		return nil, err
 	}
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	icon.SetTarget(0, 0, float64(w), float64(h))
+	icon.SetTarget(tx, ty, tw, th)
 	scanner := rasterx.NewScannerGV(w, h, img, img.Bounds())
 	icon.Draw(rasterx.NewDasher(w, h, scanner), 1)
 	return img, nil
@@ -244,78 +249,77 @@ func symbolImage(key string, w, h int) (*image.RGBA, error) {
 	if err != nil {
 		return nil, fmt.Errorf("symbol %q: %w", key, err)
 	}
-	svg := explicitArcs(string(data))
-	var img *image.RGBA
-	if strings.HasPrefix(key, "old/") {
-		img, err = rasterizeEvenOddSymbol(svg, w, h)
-	} else {
-		img, err = rasterizeSVG([]byte(svg), w, h)
-	}
+	img, err := rasterizeSVG([]byte(explicitArcs(string(data))), w, h)
 	if err != nil {
 		return nil, fmt.Errorf("rasterize symbol %q: %w", key, err)
 	}
 	return img, nil
 }
 
-var (
-	circleRe  = regexp.MustCompile(`<circle\b[^>]*/>`)
-	fillRGBRe = regexp.MustCompile(`fill:\s*rgb\((\d+),\s*(\d+),\s*(\d+)\)`)
-)
+var circleRe = regexp.MustCompile(`<circle\b[^>]*/>`)
 
-// rasterizeEvenOddSymbol draws the old-style mana symbols: a dark disc with a light ring
-// whose glyph is a hole of an even-odd compound path (see rasterizeMask for why this
-// needs special handling). The path shapes become a coverage mask filled with the path's
-// own color over everything else in the SVG (the disc).
-//
-// Limits: it is meant for the embedded old/*.svg only. The glyph color is the first
-// path/rect fill and is read only from a `fill:rgb(r,g,b)` declaration in its style
-// (otherwise black); the disc is whatever rasterizeSVG draws after removing the path and
-// rect shapes, and only self-closing <circle .../> elements are ignored by the mask.
-func rasterizeEvenOddSymbol(svg string, w, h int) (*image.RGBA, error) {
-	shapes := shapeRe.FindAllStringIndex(svg, -1)
-	if len(shapes) == 0 {
-		return rasterizeSVG([]byte(svg), w, h)
+// glyph returns the alpha mask of the mana symbol glyph without its circle, scaled so
+// its bounding box fits maxW x maxH while keeping the aspect ratio (shared, read-only).
+func (a *assets) glyph(key string, maxW, maxH int) (*image.Alpha, error) {
+	return a.glyphs.get(symKey{key, maxW, maxH}, func() (*image.Alpha, error) {
+		return glyphMask(key, maxW, maxH)
+	})
+}
+
+// stripCircle removes the self-closing <circle/> ring from a symbol SVG. It fails if no
+// circle was removed or if a circle or ellipse is left, so a changed asset cannot
+// silently render a disc.
+func stripCircle(svg string) (string, error) {
+	out := circleRe.ReplaceAllString(svg, "")
+	if out == svg {
+		return "", errors.New("no <circle/> element found to strip")
 	}
-	fill := color.NRGBA{A: 0xff}
-	if m := fillRGBRe.FindStringSubmatch(svg[shapes[0][0]:shapes[0][1]]); m != nil {
-		var rgb [3]uint8
-		for i := range rgb {
-			v, err := strconv.Atoi(m[i+1])
-			if err != nil || v > 255 {
-				return nil, fmt.Errorf("bad fill color %q", m[0])
+	if strings.Contains(out, "<circle") || strings.Contains(out, "<ellipse") {
+		return "", errors.New("svg still contains a <circle> or <ellipse> after stripping")
+	}
+	return out, nil
+}
+
+// glyphMask rasterizes symbols/<key>.svg without its <circle> element and crops and
+// scales the glyph to fit maxW x maxH.
+func glyphMask(key string, maxW, maxH int) (*image.Alpha, error) {
+	data, err := assetFS.ReadFile("assets/symbols/" + key + ".svg")
+	if err != nil {
+		return nil, fmt.Errorf("symbol %q: %w", key, err)
+	}
+	stripped, err := stripCircle(explicitArcs(string(data)))
+	if err != nil {
+		return nil, fmt.Errorf("symbol %q: %w", key, err)
+	}
+	svg := []byte(stripped)
+	const base = 600 // the symbol SVGs are 600 x 600
+	probe, err := rasterizeSVGAt(svg, base, base, 0, 0, base, base)
+	if err != nil {
+		return nil, fmt.Errorf("rasterize glyph %q: %w", key, err)
+	}
+	bb := image.Rectangle{Min: image.Pt(base, base)}
+	for y := 0; y < base; y++ {
+		for x := 0; x < base; x++ {
+			if probe.Pix[(y*base+x)*4+3] > 0 {
+				bb.Min.X, bb.Min.Y = min(bb.Min.X, x), min(bb.Min.Y, y)
+				bb.Max.X, bb.Max.Y = max(bb.Max.X, x+1), max(bb.Max.Y, y+1)
 			}
-			rgb[i] = uint8(v)
 		}
-		fill = color.NRGBA{rgb[0], rgb[1], rgb[2], 0xff}
 	}
-	var rest strings.Builder
-	prev := 0
-	for _, l := range shapes {
-		rest.WriteString(svg[prev:l[0]])
-		prev = l[1]
+	if bb.Empty() {
+		return nil, fmt.Errorf("glyph %q is empty", key)
 	}
-	rest.WriteString(svg[prev:])
-	img, err := rasterizeSVG([]byte(rest.String()), w, h)
+	k := min(float64(maxW)/float64(bb.Dx()), float64(maxH)/float64(bb.Dy()))
+	w, h := max(1, int(float64(bb.Dx())*k+0.5)), max(1, int(float64(bb.Dy())*k+0.5))
+	img, err := rasterizeSVGAt(svg, w, h, -float64(bb.Min.X)*k, -float64(bb.Min.Y)*k, base*k, base*k)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("rasterize glyph %q: %w", key, err)
 	}
-	mask, err := rasterizeMask(circleRe.ReplaceAllString(svg, ""), w, h)
-	if err != nil {
-		return nil, err
+	out := image.NewAlpha(image.Rect(0, 0, w, h))
+	for i := range out.Pix {
+		out.Pix[i] = img.Pix[i*4+3]
 	}
-	for i, a := range mask {
-		if a == 0 {
-			continue
-		}
-		o := i * 4
-		inv := 255 - uint32(a)
-		// img holds premultiplied color; composite the opaque fill over it.
-		img.Pix[o] = uint8((uint32(fill.R)*uint32(a) + uint32(img.Pix[o])*inv + 127) / 255)
-		img.Pix[o+1] = uint8((uint32(fill.G)*uint32(a) + uint32(img.Pix[o+1])*inv + 127) / 255)
-		img.Pix[o+2] = uint8((uint32(fill.B)*uint32(a) + uint32(img.Pix[o+2])*inv + 127) / 255)
-		img.Pix[o+3] = uint8(uint32(a) + (uint32(img.Pix[o+3])*inv+127)/255)
-	}
-	return img, nil
+	return out, nil
 }
 
 var (
