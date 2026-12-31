@@ -58,13 +58,17 @@ type Card struct {
 	CardFaces       []CardFace `json:"card_faces,omitempty"`
 }
 
-// Identifier names one printing. Compare identifiers only after Key.
+// Identifier names one printing. Compare identifiers only after Key. Key is
+// case-insensitive, but Scryfall matches collector numbers case-sensitively (set codes
+// are case-insensitive), so Lookup sends the collector number with its original casing
+// and retries uppercased when that misses.
 type Identifier struct {
 	Set             string `json:"set"`
 	CollectorNumber string `json:"collector_number"`
 }
 
-// Key returns the normalized identifier (trimmed, lowercased) used as map key.
+// Key returns the normalized identifier (trimmed, lowercased) used as map key, for
+// dedup, cache paths and result maps. It is not what is sent to Scryfall.
 func (i Identifier) Key() Identifier {
 	return Identifier{
 		Set:             strings.ToLower(strings.TrimSpace(i.Set)),

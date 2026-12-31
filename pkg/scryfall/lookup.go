@@ -196,12 +196,25 @@ func (c *Client) writeCard(k Identifier, card Card) {
 	}
 }
 
+// miss is an identifier that needs a network request; num is the collector number as
+// written by the caller (trimmed), stale the expired cache entry, if any.
+type miss struct {
+	key   Identifier
+	stale *Card
+	num   string
+}
+
 // Lookup resolves printings. Cards are keyed by the normalized identifier
-// (Identifier.Key); NotFound is normalized, in input order, deduplicated. Fresh cache
-// entries are served without network access. A failing chunk does not abort the lookup:
-// its cards fall back to a stale cache entry when one exists, otherwise they go to
-// Failed. The error is non-nil only when ctx is cancelled (the partial result is still
-// returned); stale entries are never used then.
+// (Identifier.Key, case-insensitive); NotFound is normalized, in input order,
+// deduplicated. Scryfall matches collector numbers case-sensitively, so the request
+// carries the collector number as written (trimmed; the first occurrence of a key
+// wins) and the set lowercased. Identifiers not found whose uppercased collector
+// number differs are retried once with the uppercase form; numeric ones are not.
+// Fresh cache entries are served without network access. A failing chunk does not
+// abort the lookup: its cards fall back to a stale cache entry when one exists,
+// otherwise they go to Failed. The error is non-nil only when ctx is cancelled (the
+// partial result is still returned); stale entries are never used then. Every
+// identifier lands in at most one of Cards, NotFound or Failed.
 //
 // After a chunk fails with HTTP 429 (retries exhausted) no further chunk is requested:
 // the remaining identifiers use their stale entry or go to Failed with an error wrapping
@@ -209,10 +222,6 @@ func (c *Client) writeCard(k Identifier, card Card) {
 // applies to every request).
 func (c *Client) Lookup(ctx context.Context, ids []Identifier) (LookupResult, error) {
 	res := LookupResult{Cards: make(map[Identifier]Card), Failed: make(map[Identifier]error)}
-	type miss struct {
-		key   Identifier
-		stale *Card
-	}
 	var misses []miss
 	seen := make(map[Identifier]bool)
 
@@ -226,14 +235,15 @@ func (c *Client) Lookup(ctx context.Context, ids []Identifier) (LookupResult, er
 			res.NotFound = append(res.NotFound, k)
 			continue
 		}
+		num := strings.TrimSpace(id.CollectorNumber)
 		card, mtime, ok := c.readCard(k)
 		switch {
 		case ok && c.now().Sub(mtime) < c.cardTTL:
 			res.Cards[k] = card
 		case ok:
-			misses = append(misses, miss{k, &card})
+			misses = append(misses, miss{k, &card, num})
 		default:
-			misses = append(misses, miss{key: k})
+			misses = append(misses, miss{key: k, num: num})
 		}
 	}
 
@@ -253,41 +263,99 @@ func (c *Client) Lookup(ctx context.Context, ids []Identifier) (LookupResult, er
 		}
 	}
 
-	for start := 0; start < len(misses); start += MaxCollectionChunk {
-		chunk := misses[start:min(start+MaxCollectionChunk, len(misses))]
-		keys := make([]Identifier, len(chunk))
-		for i, m := range chunk {
-			keys[i] = m.key
-		}
-		got, err := c.fetchCollection(ctx, keys)
-		if err != nil {
-			if ctx.Err() != nil {
-				return res, fmt.Errorf("scryfall lookup: %w", err)
+	// run requests items in chunks; send(m) is the identifier put on the wire. It
+	// returns the items Scryfall did not find. stop is true after a 429 (the rest was
+	// failed); a non-nil error means ctx was cancelled.
+	run := func(items []miss, send func(miss) Identifier) (notFound []miss, stop bool, err error) {
+		for start := 0; start < len(items); start += MaxCollectionChunk {
+			chunk := items[start:min(start+MaxCollectionChunk, len(items))]
+			wire := make([]Identifier, len(chunk))
+			for i, m := range chunk {
+				wire[i] = send(m)
 			}
-			fail(chunk, err)
-			if isAPIStatus(err, http.StatusTooManyRequests) {
-				if rest := misses[start+len(chunk):]; len(rest) > 0 {
-					c.logger.Warnw("scryfall rate limited, not requesting the remaining chunks", "skipped", len(rest))
-					fail(rest, fmt.Errorf("not requested after rate limit: %w", err))
+			got, err := c.fetchCollection(ctx, wire)
+			if err != nil {
+				if ctx.Err() != nil {
+					return notFound, true, fmt.Errorf("scryfall lookup: %w", err)
 				}
-				break
+				fail(chunk, err)
+				if isAPIStatus(err, http.StatusTooManyRequests) {
+					if rest := items[start+len(chunk):]; len(rest) > 0 {
+						c.logger.Warnw("scryfall rate limited, not requesting the remaining chunks", "skipped", len(rest))
+						fail(rest, fmt.Errorf("not requested after rate limit: %w", err))
+					}
+					return notFound, true, nil
+				}
+				continue
 			}
-			continue
+			for _, m := range chunk {
+				if card, ok := got[m.key]; ok {
+					res.Cards[m.key] = card
+					c.writeCard(m.key, card)
+				} else {
+					notFound = append(notFound, m)
+				}
+			}
 		}
-		for _, m := range chunk {
-			if card, ok := got[m.key]; ok {
-				res.Cards[m.key] = card
-				c.writeCard(m.key, card)
-			} else {
-				res.NotFound = append(res.NotFound, m.key)
-			}
+		return notFound, false, nil
+	}
+
+	missing, stop, err := run(misses, func(m miss) Identifier {
+		return Identifier{Set: m.key.Set, CollectorNumber: m.num}
+	})
+	if err != nil {
+		res.NotFound = append(res.NotFound, missKeys(missing)...)
+		return res, err
+	}
+	// Scryfall matches collector numbers case-sensitively: retry once with the
+	// uppercase form (The List: "8ED-72"), only where it differs from what was sent.
+	var retry []miss
+	for _, m := range missing {
+		if strings.ToUpper(m.num) != m.num {
+			retry = append(retry, m)
 		}
 	}
-	return res, nil
+	if stop || len(retry) == 0 {
+		res.NotFound = append(res.NotFound, missKeys(missing)...)
+		return res, nil
+	}
+	stillMissing, _, err := run(retry, func(m miss) Identifier {
+		return Identifier{Set: m.key.Set, CollectorNumber: strings.ToUpper(m.num)}
+	})
+	still := make(map[Identifier]bool, len(stillMissing))
+	for _, m := range stillMissing {
+		still[m.key] = true
+	}
+	retried := make(map[Identifier]bool, len(retry))
+	for _, m := range retry {
+		retried[m.key] = true
+	}
+	for _, m := range missing { // input order
+		// A retried item that is neither still missing nor interrupted was found or failed.
+		if retried[m.key] && !still[m.key] && err == nil {
+			continue
+		}
+		if _, found := res.Cards[m.key]; found {
+			continue
+		}
+		if _, failed := res.Failed[m.key]; failed {
+			continue
+		}
+		res.NotFound = append(res.NotFound, m.key)
+	}
+	return res, err
 }
 
-// fetchCollection posts one chunk (at most MaxCollectionChunk keys) and matches the
-// returned cards back by set + collector number; the response order is not guaranteed.
+func missKeys(ms []miss) []Identifier {
+	keys := make([]Identifier, len(ms))
+	for i, m := range ms {
+		keys[i] = m.key
+	}
+	return keys
+}
+
+// fetchCollection posts one chunk (at most MaxCollectionChunk identifiers) and matches
+// the returned cards back by Key; the response order is not guaranteed.
 func (c *Client) fetchCollection(ctx context.Context, keys []Identifier) (map[Identifier]Card, error) {
 	body, err := json.Marshal(struct {
 		Identifiers []Identifier `json:"identifiers"`
@@ -307,7 +375,7 @@ func (c *Client) fetchCollection(ctx context.Context, keys []Identifier) (map[Id
 	}
 	wanted := make(map[Identifier]bool, len(keys))
 	for _, k := range keys {
-		wanted[k] = true
+		wanted[k.Key()] = true
 	}
 	got := make(map[Identifier]Card, len(resp.Data))
 	for _, card := range resp.Data {

@@ -64,7 +64,7 @@ func newFakeAPI(t *testing.T, cards []Card) *fakeAPI {
 	t.Helper()
 	f := &fakeAPI{t: t, cards: map[Identifier]Card{}}
 	for _, c := range cards {
-		f.cards[Identifier{c.Set, c.CollectorNumber}.Key()] = c
+		f.cards[Identifier{strings.ToLower(c.Set), c.CollectorNumber}] = c
 	}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.handle))
 	t.Cleanup(f.srv.Close)
@@ -91,17 +91,17 @@ func (f *fakeAPI) handle(w http.ResponseWriter, r *http.Request) {
 	var data []Card
 	var notFound []Identifier
 	for _, id := range body.Identifiers {
-		if c, ok := f.cards[id.Key()]; ok {
+		// Like Scryfall: set case-insensitive, collector number case-sensitive.
+		if c, ok := f.cards[Identifier{strings.ToLower(id.Set), id.CollectorNumber}]; ok {
 			data = append(data, c)
 		} else {
 			notFound = append(notFound, id)
 		}
 	}
 	slices.Reverse(data) // response order is not guaranteed
-	// Echo identifiers with different case to prove matching is case-insensitive.
+	// Echo the set in upper case to prove response matching is case-insensitive.
 	for i := range data {
 		data[i].Set = strings.ToUpper(data[i].Set)
-		data[i].CollectorNumber = strings.ToUpper(data[i].CollectorNumber)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"object": "list", "not_found": notFound, "data": data})
@@ -287,12 +287,14 @@ func TestChunking(t *testing.T) {
 		t.Fatal(err)
 	}
 	reqs := api.requests()
-	if len(reqs) != 2 || len(reqs[0].ids) != 75 || len(reqs[1].ids) != 2 {
+	// "nope" is not found and has letters, so it is retried once uppercased (3rd request).
+	if len(reqs) != 3 || len(reqs[0].ids) != 75 || len(reqs[1].ids) != 2 || len(reqs[2].ids) != 1 ||
+		reqs[2].ids[0].CollectorNumber != "NOPE" {
 		var sizes []int
 		for _, r := range reqs {
 			sizes = append(sizes, len(r.ids))
 		}
-		t.Fatalf("request sizes = %v, want [75 2]", sizes)
+		t.Fatalf("request sizes = %v, want [75 2 1]", sizes)
 	}
 	if len(found) != 76 || len(notFound) != 1 || notFound[0].CollectorNumber != "nope" {
 		t.Errorf("found=%d notFound=%v", len(found), notFound)
@@ -397,7 +399,7 @@ func TestSafeNamesAndPaths(t *testing.T) {
 func TestEndToEndStarCollectorNumber(t *testing.T) {
 	api := newFakeAPI(t, []Card{{ID: "s", Name: "Star", Layout: "normal", Set: "tst", CollectorNumber: "124p★"}})
 	c := newTestClient(t, api.srv.URL)
-	found, _, err := lookup3(c, context.Background(), ids("TST", "124P★"))
+	found, _, err := lookup3(c, context.Background(), ids("TST", "124p★"))
 	if err != nil || len(found) != 1 {
 		t.Fatalf("%v %v", found, err)
 	}
