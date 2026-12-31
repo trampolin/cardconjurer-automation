@@ -17,6 +17,7 @@ permissions:
   - { action: shell, resource: "go vet ./...", effect: allow }
   - { action: shell, resource: "go vet -tags integration ./...", effect: allow }
   - { action: shell, resource: "go test ./...", effect: allow }
+  - { action: shell, resource: "go test -count=1 ./...", effect: allow }
   - { action: shell, resource: "gofmt -l *", effect: allow }
   - { action: shell, resource: "gofmt -d *", effect: allow }
   - { action: shell, resource: "git *--output*", effect: deny }
