@@ -53,7 +53,7 @@ Added 2026-12-31 (reviewed, one fix round, live-checked with 3 cards).
 |---|---|---|---|
 | 52 | L | A hard cancel that hits a card in flight reports `NotProcessed` with the wrapped processing error (`card "X": ...: context canceled`), not bare `ctx.Err()`; `errors.Is(err, context.Canceled)` holds. A genuine card error that races with the cancel is also reported as `NotProcessed`. | `pkg/pipeline/pipeline.go` (worker result) |
 | 53 | L | A crash or `kill -9` during a write leaves hidden `.tmp-*.png` files in the cards folder. Harmless (`pkg/mpc` never scans the folder); could be cleaned up at the start of `Run`. | `pkg/pipeline/pipeline.go` (`writePNGAtomic`) |
-| 54 | L | `run()` in `main.go` is untested as a whole (e.g. a `--cards-filter` that matches nothing). Extract the wiring into a testable function if it grows. | `main.go` |
+| 54 | L | The run wiring was extracted into `pkg/runner` (tested); `run()` in `main.go` itself (flag handling, logger, signal setup) is still untested as a whole. | `main.go` |
 | 55 | L | `art_crop` fallback is about 626 px wide and visibly soft when scaled to the 1255 px art box. Custom artwork stays PNG-only (`pkg/artwork`); consider JPEG/WebP custom art. | `pkg/pipeline`, `pkg/artwork` |
 | 20 | L | Two-stage Ctrl+C (first graceful, second hard) is unit-tested only (`watchSignals`, `Pipeline.Stop`, context cancel). Not verified in a real CLI run that a graceful stop finishes the in-flight cards and still writes the XML, and that a hard stop exits promptly. Needs a manual run by the human (agents cannot send signals). Was M while it covered real Chrome; L since phase 3. | `main.go`, `pkg/pipeline/pipeline.go` |
 | 27 | L | `--skip-existing`: when both face files of a " // " card already exist, the back is trusted from disk (`HasBack: true`) without a Scryfall lookup or layout check. A stray back PNG for a split/adventure card would be put in `<backs>`. | `pkg/pipeline/pipeline.go` (`planSkip`) |
@@ -68,22 +68,22 @@ Added 2026-12-31 (reviewed, one fix round, live-checked with 3 cards).
 
 ## Web UI
 
-Status: scaffold only.
+Status: first version done (2026-12-31). `go run . serve` (`pkg/api`, shared run
+wiring in `pkg/runner`) plus the Angular form page `/` and job page `/jobs/:id`;
+contract and user decisions in `docs/api.md`. Not yet checked end to end with a real
+server and browser (needs the human: `go run . serve` + `npm start`, or a built
+`frontend/dist`).
 
-- Backend: `serve()` is not called (`//serve(sugar)` in `run()` in `main.go`) because
-  `ListenAndServe` blocks the CLI. Only `/api/hello`; `api.New` takes just the logger.
-  Static path is relative to the CWD. No endpoints for decklist/artwork upload, job
-  start, progress, or result download.
-- Frontend: toolbar plus a 2-step stepper. Step 1 is a single "Moxfield or Archidekt link"
-  field with only a `required` check; form not wired to the stepper. No HTTP service.
-  `frontend/dist` is a stale starter build. Test config uses a different Material theme
-  (`cyan-orange`) than the build (`azure-blue`). Wizard and base-layout specs are still
-  generator defaults (`should create` only).
-- `npm run build` warns: initial bundle 505 kB exceeds the 500 kB budget (with only
-  a scaffold). Revisit budget or lazy-load routes once real features land.
-- Prerequisite in the core: `pkg/pipeline` is one-shot (one `Run` per `Pipeline`) and
-  reports results only through its output channel; there is no job or progress
-  concept for the API yet. Paths come from config (no CWD dependence in the pipeline).
+| # | Sev | Issue | Where |
+|---|---|---|---|
+| 56 | L | No artwork upload in the UI: custom artworks must be copied into `projects/<project>/artworks/` by hand, then the run repeated. | `pkg/api`, `frontend/` |
+| 57 | L | Results page shows front faces only; backs (`HasBack`, only possible with skip-existing) have no image URL. | `pkg/api` (`CardResult`) |
+| 58 | L | `--frontend-dir` defaults to a CWD-relative path (`frontend/dist/frontend/browser`); `go:embed` of the dist would remove that but needs the frontend built before `go build`. | `main.go` (`serve`) |
+| 59 | L | `pkg/pipeline.Config.Render` takes no context, so a hard stop (server shutdown) only takes effect between cards. Fine for the current renderer speed. | `pkg/pipeline` |
+| 60 | L | Toolbar title does not link back to `/`. | `frontend/src/app/components/base-layout` |
+| 61 | L | `pkg/api` test files `edge_test.go` / `edge2_test.go` are named after test rounds; merge into `api_test.go` or rename by topic (e.g. `validation_test.go`) when the package is next touched (like #49). | `pkg/api/*_test.go` |
+
+- `frontend/dist` is a stale starter build until `npm run build` is run.
 - Open decision: URL import from Moxfield/Archidekt (unofficial APIs) vs CSV upload only.
 
 ## Housekeeping

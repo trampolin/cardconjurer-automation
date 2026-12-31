@@ -1,22 +1,11 @@
 package main
 
 import (
-	"cardconjurer-automation/pkg/api"
-	"cardconjurer-automation/pkg/common"
-	"cardconjurer-automation/pkg/decklist_parser"
-	"cardconjurer-automation/pkg/mpc"
-	"cardconjurer-automation/pkg/pipeline"
-	"cardconjurer-automation/pkg/render"
-	"cardconjurer-automation/pkg/report"
-	"cardconjurer-automation/pkg/scryfall"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
-	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
-	"github.com/go-chi/cors"
-	"go.uber.org/zap"
-	"go.uber.org/zap/zapcore"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -24,12 +13,27 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
+
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+
+	"cardconjurer-automation/pkg/api"
+	"cardconjurer-automation/pkg/common"
+	"cardconjurer-automation/pkg/decklist_parser"
+	"cardconjurer-automation/pkg/pipeline"
+	"cardconjurer-automation/pkg/render"
+	"cardconjurer-automation/pkg/report"
+	"cardconjurer-automation/pkg/runner"
+	"cardconjurer-automation/pkg/scryfall"
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "serve" {
+		os.Exit(runServe(os.Args[2:]))
+	}
 	os.Exit(run())
 }
 
@@ -111,13 +115,26 @@ func resolveCardback(path string) (string, error) {
 	return abs, nil
 }
 
+// newLogger builds the production zap logger used by both modes.
+func newLogger() (*zap.Logger, error) {
+	cfg := zap.NewProductionConfig()
+	cfg.EncoderConfig.EncodeTime = zapcore.TimeEncoderOfLayout("2006-01-02 15:04:05.000000")
+	return cfg.Build()
+}
+
+// newScryfallClient creates the shared Scryfall client.
+func newScryfallClient(cacheDir string, logger *zap.SugaredLogger) (*scryfall.Client, error) {
+	buildInfo, biOK := debug.ReadBuildInfo()
+	return scryfall.New(scryfall.Config{
+		UserAgent: userAgentFor(buildInfo, biOK),
+		CacheDir:  cacheDir,
+	}, logger)
+}
+
 // run executes the CLI and returns the exit code, so deferred cleanup
 // (logger sync) runs before the process exits.
 func run() int {
-	cfg := zap.NewProductionConfig()
-	cfg.EncoderConfig.EncodeTime = zapcore.TimeEncoderOfLayout("2006-01-02 15:04:05.000000")
-
-	logger, _ := cfg.Build()
+	logger, _ := newLogger()
 	defer logger.Sync()
 	sugar := logger.Sugar()
 
@@ -177,8 +194,6 @@ func run() int {
 		*output = filepath.Join(filepath.Dir(csvFile), "cards")
 	}
 
-	//serve(sugar)
-
 	if err := os.MkdirAll(*input, 0755); err != nil {
 		sugar.Errorw("Could not create artwork folder", "error", err)
 		return report.ExitFailure
@@ -201,33 +216,12 @@ func run() int {
 	}
 
 	sugar.Infof("card filter: %s", *cardsFilter)
+	cardList := runner.FilterCards(decklist, *cardsFilter)
 
-	var cardList []common.CardInfo
-	var filterSet map[string]struct{}
-	if *cardsFilter != "" {
-		filterSet = make(map[string]struct{})
-		for _, name := range strings.Split(*cardsFilter, ",") {
-			filterSet[strings.TrimSpace(name)] = struct{}{}
-		}
-	}
-	for _, card := range decklist {
-		if filterSet != nil {
-			if _, ok := filterSet[card.GetNameFront()]; !ok {
-				continue
-			}
-		}
-		cardList = append(cardList, card)
-	}
-
-	wg := &sync.WaitGroup{}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	buildInfo, biOK := debug.ReadBuildInfo()
-	sfClient, err := scryfall.New(scryfall.Config{
-		UserAgent: userAgentFor(buildInfo, biOK),
-		CacheDir:  *scryfallCache,
-	}, sugar)
+	sfClient, err := newScryfallClient(*scryfallCache, sugar)
 	if err != nil {
 		sugar.Errorw("Could not create Scryfall client", "error", err)
 		return report.ExitFailure
@@ -241,16 +235,20 @@ func run() int {
 		renderOpts = append(renderOpts, render.WithModernTapSymbol())
 	}
 
-	pl, err := pipeline.New(pipeline.Config{
-		Workers:       *workers,
-		ArtworkFolder: *input,
-		OutputFolder:  *output,
-		ProjectName:   projectName,
-		SkipExisting:  *skipExisting,
-		RenderOptions: renderOpts,
-		BottomLine:    bottomLine,
-		NoBottomLine:  noBottomLine,
-		Scryfall:      sfClient,
+	rn, err := runner.New(runner.Config{
+		Pipeline: pipeline.Config{
+			Workers:       *workers,
+			ArtworkFolder: *input,
+			OutputFolder:  *output,
+			ProjectName:   projectName,
+			SkipExisting:  *skipExisting,
+			RenderOptions: renderOpts,
+			BottomLine:    bottomLine,
+			NoBottomLine:  noBottomLine,
+			Scryfall:      sfClient,
+		},
+		ProjectPath: filepath.Dir(csvFile),
+		CardBack:    cardbackPath,
 	}, sugar, cardList)
 	if err != nil {
 		sugar.Errorw("Could not create the render pipeline", "error", err)
@@ -265,72 +263,131 @@ func run() int {
 	defer signal.Stop(sigCh)
 	sigDone := make(chan struct{})
 	defer close(sigDone)
-	go watchSignals(sigCh, sigDone, sugar, pl.Stop, cancel, func() { signal.Stop(sigCh) }, &interrupted)
+	go watchSignals(sigCh, sigDone, sugar, rn.Stop, cancel, func() { signal.Stop(sigCh) }, &interrupted)
 
-	mpcCfg := &mpc.Config{
-		ProjectPath: filepath.Dir(csvFile),
-		ProjectName: projectName,
-		CardsFolder: *output,
-		CardBack:    cardbackPath,
-		Cards:       cardList,
-	}
-	orderWriter := mpc.New(mpcCfg, sugar)
+	outcome := rn.Run(ctx)
 
-	// Tee: collect every result for the summary and forward it to the XML writer.
-	// The output channel holds one slot per card, so neither side can block the other.
-	toMPC := make(chan report.Result, len(cardList))
-	var results []report.Result
-	var xmlWritten bool
-	var xmlErr error
-
-	wg.Add(3)
-	go func() {
-		defer wg.Done()
-		pl.Run(ctx)
-	}()
-	go func() {
-		defer wg.Done()
-		defer close(toMPC)
-		for r := range pl.GetOutputChan() {
-			results = append(results, r)
-			toMPC <- r
-		}
-	}()
-	go func() {
-		defer wg.Done()
-		xmlWritten, xmlErr = orderWriter.Run(toMPC)
-	}()
-
-	wg.Wait()
-
-	summary := report.Summarize(results)
-	if xmlErr != nil {
-		sugar.Errorw("Could not write XML order", "error", xmlErr)
+	summary := outcome.Summary
+	if outcome.XMLErr != nil {
+		sugar.Errorw("Could not write XML order", "error", outcome.XMLErr)
 	}
 	fmt.Println(summary.Format())
 	switch {
-	case xmlErr != nil:
+	case outcome.XMLErr != nil:
 		fmt.Println("XML order: NOT written (error, see log)")
-	case xmlWritten:
-		fmt.Printf("XML order: %s (%d cards)\n", orderWriter.XMLPath(), summary.Available())
+	case outcome.XMLWritten:
+		fmt.Printf("XML order: %s (%d cards)\n", outcome.XMLPath, summary.Available())
 	default:
 		fmt.Println("XML order: not written (no cards available)")
 	}
 
-	return report.ExitCode(summary, interrupted.Load(), xmlErr)
+	return report.ExitCode(summary, interrupted.Load(), outcome.XMLErr)
 }
 
-func serve(logger *zap.SugaredLogger) {
-	ccApi := api.New(logger)
+// serveOptions are the flags of the serve subcommand.
+type serveOptions struct {
+	addr          string
+	projectsDir   string
+	frontendDir   string
+	scryfallCache string
+}
 
-	r := chi.NewRouter()
-	r.Use(middleware.Logger)
-	r.Use(cors.AllowAll().Handler)
-	r.Get("/api/hello", ccApi.HelloHandler)
-
-	r.Handle("/*", http.FileServer(http.Dir("frontend/dist/frontend/browser/")))
-	err := http.ListenAndServe(":8080", r)
-	if err != nil {
-		panic(err)
+// parseServeFlags parses the arguments after "serve".
+func parseServeFlags(args []string) (serveOptions, error) {
+	var o serveOptions
+	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+	fs.StringVar(&o.addr, "addr", "127.0.0.1:8080", "Listen address (local only, there is no authentication)")
+	fs.StringVar(&o.projectsDir, "projects-dir", "projects", "Folder with one sub folder per project")
+	fs.StringVar(&o.frontendDir, "frontend-dir", "frontend/dist/frontend/browser", "Built web UI to serve")
+	fs.StringVar(&o.scryfallCache, "scryfall-cache", "", "Scryfall cache directory (default: <user cache dir>/cardconjurer-automation/scryfall)")
+	if err := fs.Parse(args); err != nil {
+		return serveOptions{}, err
 	}
+	if fs.NArg() > 0 {
+		return serveOptions{}, fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	return o, nil
+}
+
+// runServe runs the HTTP server until SIGINT or SIGTERM and returns the exit code.
+func runServe(args []string) int {
+	opts, err := parseServeFlags(args)
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return report.ExitOK
+		}
+		fmt.Fprintln(os.Stderr, "serve:", err)
+		return 2
+	}
+
+	logger, _ := newLogger()
+	defer logger.Sync()
+	sugar := logger.Sugar()
+
+	projectsDir, err := filepath.Abs(opts.projectsDir)
+	if err != nil {
+		sugar.Errorw("Invalid --projects-dir", "error", err)
+		return report.ExitFailure
+	}
+	sugar.Infow("Projects directory", "dir", projectsDir)
+
+	sfClient, err := newScryfallClient(opts.scryfallCache, sugar)
+	if err != nil {
+		sugar.Errorw("Could not create Scryfall client", "error", err)
+		return report.ExitFailure
+	}
+	apiServer, err := api.New(api.Config{
+		ProjectsDir: projectsDir,
+		FrontendDir: opts.frontendDir,
+		Scryfall:    sfClient,
+	}, sugar)
+	if err != nil {
+		sugar.Errorw("Could not create the API", "error", err)
+		return report.ExitFailure
+	}
+
+	ln, err := net.Listen("tcp", opts.addr)
+	if err != nil {
+		sugar.Errorw("Could not listen", "addr", opts.addr, "error", err)
+		return report.ExitFailure
+	}
+	// No ReadTimeout: net/http keeps the read deadline active while the handler
+	// runs and would cut long SSE streams. MaxBytesReader bounds request bodies.
+	// No WriteTimeout either, for the same reason.
+	srv := &http.Server{
+		Handler:           apiServer.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
+
+	sigCtx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stopSignals()
+
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- srv.Serve(ln) }()
+	sugar.Infow("Serving", "addr", ln.Addr().String())
+
+	select {
+	case err := <-serveErr:
+		sugar.Errorw("HTTP server stopped", "error", err)
+		return report.ExitFailure
+	case <-sigCtx.Done():
+	}
+	stopSignals() // a second signal kills the process
+
+	sugar.Info("Shutting down: cancelling the running job")
+	jobCtx, cancelJob := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancelJob()
+	if err := apiServer.Shutdown(jobCtx); err != nil {
+		sugar.Warnw("Running job did not finish in time", "error", err)
+	}
+	httpCtx, cancelHTTP := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelHTTP()
+	if err := srv.Shutdown(httpCtx); err != nil {
+		sugar.Warnw("HTTP shutdown incomplete, closing connections", "error", err)
+		if cerr := srv.Close(); cerr != nil {
+			sugar.Warnw("Closing the HTTP server failed", "error", cerr)
+		}
+	}
+	return report.ExitOK
 }

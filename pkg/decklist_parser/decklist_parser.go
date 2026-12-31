@@ -47,7 +47,20 @@ func (c *DecklistParser) Parse() ([]common.CardInfo, error) {
 	}
 	defer file.Close()
 
-	buffered := bufio.NewReader(file)
+	return ParseReader(c.filename, file)
+}
+
+// ParseReader parses a decklist from r with the same rules as Parse. source
+// names the input in error messages (a file name); with an empty source the
+// messages read "decklist line 3: ...". An input without any card row returns
+// an empty list and no error.
+func ParseReader(source string, r io.Reader) ([]common.CardInfo, error) {
+	where := "decklist"
+	if source != "" {
+		where = fmt.Sprintf("decklist %q", source)
+	}
+
+	buffered := bufio.NewReader(r)
 	if head, err := buffered.Peek(3); err == nil && bytes.Equal(head, []byte{0xEF, 0xBB, 0xBF}) {
 		// Strip the UTF-8 BOM so it does not end up in the first field.
 		_, _ = buffered.Discard(3)
@@ -64,7 +77,7 @@ func (c *DecklistParser) Parse() ([]common.CardInfo, error) {
 			break
 		}
 		if err != nil {
-			return nil, fmt.Errorf("read decklist %q: %w", c.filename, err)
+			return nil, fmt.Errorf("read %s: %w", where, err)
 		}
 		line, _ := reader.FieldPos(0)
 
@@ -76,11 +89,11 @@ func (c *DecklistParser) Parse() ([]common.CardInfo, error) {
 				first = false
 				continue
 			}
-			return nil, fmt.Errorf("decklist %q line %d: invalid count %q: %w", c.filename, line, rawCount, err)
+			return nil, fmt.Errorf("%s line %d: invalid count %q: %w", where, line, rawCount, err)
 		}
 		first = false
 		if count < 1 {
-			return nil, fmt.Errorf("decklist %q line %d: count must be at least 1, got %d", c.filename, line, count)
+			return nil, fmt.Errorf("%s line %d: count must be at least 1, got %d", where, line, count)
 		}
 
 		name := record[1]
@@ -89,9 +102,9 @@ func (c *DecklistParser) Parse() ([]common.CardInfo, error) {
 			faces[i] = strings.TrimSpace(faces[i])
 			if faces[i] == "" {
 				if len(faces) == 1 {
-					return nil, fmt.Errorf("decklist %q line %d: empty card name", c.filename, line)
+					return nil, fmt.Errorf("%s line %d: empty card name", where, line)
 				}
-				return nil, fmt.Errorf("decklist %q line %d: empty face %d in name %q", c.filename, line, i+1, name)
+				return nil, fmt.Errorf("%s line %d: empty face %d in name %q", where, line, i+1, name)
 			}
 		}
 		nameFront := faces[0]
@@ -100,16 +113,16 @@ func (c *DecklistParser) Parse() ([]common.CardInfo, error) {
 		set := strings.TrimSpace(record[2])
 		collector := strings.TrimSpace(record[3])
 		if set == "" {
-			return nil, fmt.Errorf("decklist %q line %d: empty set", c.filename, line)
+			return nil, fmt.Errorf("%s line %d: empty set", where, line)
 		}
 		if collector == "" {
-			return nil, fmt.Errorf("decklist %q line %d: empty collector number", c.filename, line)
+			return nil, fmt.Errorf("%s line %d: empty collector number", where, line)
 		}
 		if common.SanitizeToken(set) == "" {
-			return nil, fmt.Errorf("decklist %q line %d: set %q has no letters or digits", c.filename, line, set)
+			return nil, fmt.Errorf("%s line %d: set %q has no letters or digits", where, line, set)
 		}
 		if common.SanitizeToken(collector) == "" {
-			return nil, fmt.Errorf("decklist %q line %d: collector number %q has no letters or digits", c.filename, line, collector)
+			return nil, fmt.Errorf("%s line %d: collector number %q has no letters or digits", where, line, collector)
 		}
 
 		decklist = append(decklist, &Card{

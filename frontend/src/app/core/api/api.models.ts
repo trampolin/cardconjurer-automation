@@ -1,0 +1,97 @@
+// Types mirror docs/api.md field by field.
+
+export interface Defaults {
+  workers: number;
+  maxWorkers: number;
+  bottomText: string;
+}
+
+export type JobState = 'running' | 'stopping' | 'done';
+
+export type CardStatus = 'pending' | 'rendered' | 'skipped' | 'failed' | 'not_processed';
+
+export interface JobOptions {
+  skipExisting: boolean;
+  darkTextOnWhite: boolean;
+  modernTap: boolean;
+  bottomText: string | null;
+  cardsFilter: string;
+  workers: number;
+  cardback: string | null;
+}
+
+export interface Summary {
+  rendered: number;
+  skipped: number;
+  failed: number;
+  notProcessed: number;
+  pending: number;
+}
+
+export interface XmlInfo {
+  written: boolean;
+  url: string | null;
+  error: string | null;
+}
+
+export interface CardResult {
+  index: number;
+  name: string;
+  set: string;
+  collectorNumber: string;
+  count: number;
+  status: CardStatus;
+  error: string | null;
+  imageUrl: string | null;
+  thumbnailUrl: string | null;
+}
+
+export interface Job {
+  id: string;
+  project: string;
+  state: JobState;
+  createdAt: string;
+  finishedAt: string | null;
+  options: JobOptions;
+  total: number;
+  summary: Summary;
+  interrupted: boolean;
+  xml: XmlInfo;
+  cards: CardResult[];
+}
+
+export interface CardEvent {
+  card: CardResult;
+  summary: Summary;
+  state: JobState;
+}
+
+export type ApiErrorCode =
+  | 'invalid_request'
+  | 'invalid_project'
+  | 'invalid_decklist'
+  | 'invalid_option'
+  | 'invalid_cardback'
+  | 'payload_too_large'
+  | 'not_found'
+  | 'job_running'
+  | 'job_not_running'
+  | 'internal';
+
+export interface ApiErrorBody {
+  error: { code: ApiErrorCode; message: string; jobId: string | null };
+}
+
+/** Request for POST /api/jobs. Exactly one of decklistFile / decklistText is sent. */
+export interface CreateJobRequest {
+  project: string;
+  decklistFile?: File | null;
+  decklistText?: string | null;
+  skipExisting: boolean;
+  darkTextOnWhite: boolean;
+  modernTap: boolean;
+  bottomText: string;
+  cardsFilter: string;
+  workers: number;
+  cardback?: File | null;
+}

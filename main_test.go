@@ -14,6 +14,32 @@ import (
 	"cardconjurer-automation/pkg/scryfall"
 )
 
+func TestParseServeFlags(t *testing.T) {
+	tests := []struct {
+		name    string
+		args    []string
+		want    serveOptions
+		wantErr bool
+	}{
+		{"defaults", nil, serveOptions{addr: "127.0.0.1:8080", projectsDir: "projects", frontendDir: "frontend/dist/frontend/browser"}, false},
+		{"all flags", []string{"--addr", ":9000", "--projects-dir", "/p", "--frontend-dir", "/f", "--scryfall-cache", "/c"},
+			serveOptions{addr: ":9000", projectsDir: "/p", frontendDir: "/f", scryfallCache: "/c"}, false},
+		{"unknown flag", []string{"--nope"}, serveOptions{}, true},
+		{"stray argument", []string{"deck.csv"}, serveOptions{}, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := parseServeFlags(tc.args)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
+			}
+			if got != tc.want {
+				t.Errorf("got %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestUserAgentFor(t *testing.T) {
 	tests := []struct {
 		name string

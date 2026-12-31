@@ -19,10 +19,11 @@ removed in phase 3 (`docs/design-renderer.md`).
 | `pkg/artwork` | Finds the custom artwork file for a card face |
 | `pkg/render` | Native 7th edition renderer, embedded assets, golden image tests |
 | `pkg/pipeline` | Worker pool: lookup -> artwork -> render -> atomic PNG write, one `report.Result` per card |
+| `pkg/runner` | Shared run wiring for CLI and API: cards filter, pipeline, result callback, MPC XML, summary |
 | `pkg/report` | Result statuses, run summary, exit code |
 | `pkg/mpc` | Builds the MPC Autofill XML order from rendered cards |
-| `pkg/api` | HTTP API for the web UI (stub, `serve()` in `main.go` is disabled) |
-| `frontend/` | Angular 20 + Angular Material web UI (early scaffold) |
+| `pkg/api` | HTTP API for the web UI (`go run . serve`): jobs, SSE progress, images, thumbnails, XML, SPA serving; contract in `docs/api.md` |
+| `frontend/` | Angular 20 + Angular Material web UI: form page `/`, job page `/jobs/:id` |
 | `projects/` | Local user data (CSV, artworks, rendered cards). Gitignored, never commit, never delete |
 | `docs/` | Design docs. `docs/api.md` is the backend/frontend API contract, `docs/backlog.md` lists known issues |
 
@@ -37,6 +38,11 @@ CLI: `go run . [--workers N] [--skip-existing] [--cards-filter "A,B"] [--cardbac
 (`--workers` defaults to the number of CPUs; `--bottom-text` defaults to
 `Proxy - not for sale`, an explicit empty or whitespace-only value omits the line; `--scryfall-cache`
 defaults to `<user cache dir>/cardconjurer-automation/scryfall`.)
+
+Web UI: `go run . serve [--addr 127.0.0.1:8080] [--projects-dir projects] [--frontend-dir frontend/dist/frontend/browser] [--scryfall-cache dir]`
+serves the API and the built Angular app; a web run writes to
+`<projects-dir>/<project>/` like the CLI layout. In development run `npm start` in
+`frontend/` (proxies `/api` to `:8080`).
 
 ## Commands
 

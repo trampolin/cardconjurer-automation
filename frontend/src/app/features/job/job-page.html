@@ -1,0 +1,85 @@
+<div class="page">
+  @let j = job();
+  @if (notFound() || gone()) {
+    <h1>Job not found</h1>
+    @if (gone()) {
+      <p data-testid="gone">This job is no longer known to the server (it may have been restarted).</p>
+    } @else {
+      <p data-testid="not-found">This job does not exist (the server may have been restarted).</p>
+    }
+    <a mat-flat-button routerLink="/">New run</a>
+  } @else if (j) {
+    <h1>{{ j.project }}</h1>
+
+    @if (error(); as msg) {
+      <div class="error" role="alert" data-testid="error">{{ msg }}</div>
+    }
+
+    @if (!done()) {
+      <p data-testid="progress-text">
+        {{ finished() }} of {{ j.total }} cards
+        @if (j.state === 'stopping') { (stopping…) }
+      </p>
+      <mat-progress-bar mode="determinate" [value]="percent()" data-testid="progress" />
+      @if (connectionLost()) {
+        <p class="hint">Connection lost, trying to reconnect…</p>
+      }
+      <div class="row">
+        <button mat-stroked-button type="button" data-testid="stop" [disabled]="j.state === 'stopping'" (click)="stop()">
+          Stop
+        </button>
+      </div>
+      <ng-container *ngTemplateOutlet="statusList" />
+    } @else {
+      <p data-testid="summary">
+        {{ j.summary.rendered }} rendered, {{ j.summary.skipped }} skipped,
+        {{ j.summary.failed }} failed, {{ j.summary.notProcessed }} not processed
+        @if (j.interrupted) { (stopped) }
+      </p>
+      <div class="row">
+        @if (j.xml.url) {
+          <a mat-flat-button [href]="j.xml.url" download data-testid="download-xml">Download XML</a>
+        }
+        <a mat-stroked-button routerLink="/" data-testid="new-run">New run</a>
+      </div>
+      @if (j.xml.error) {
+        <div class="error" role="alert" data-testid="xml-error">XML order: {{ j.xml.error }}</div>
+      }
+
+      <div class="grid">
+        @for (c of available(); track c.index) {
+          <a class="thumb" [href]="c.imageUrl" target="_blank" rel="noopener">
+            <img [src]="c.thumbnailUrl" [alt]="c.name" loading="lazy" width="375" height="525" />
+            <span>{{ c.name }}</span>
+          </a>
+        }
+      </div>
+
+      <mat-expansion-panel>
+        <mat-expansion-panel-header>
+          <mat-panel-title>Card status</mat-panel-title>
+        </mat-expansion-panel-header>
+        <ng-container *ngTemplateOutlet="statusList" />
+      </mat-expansion-panel>
+    }
+
+    <ng-template #statusList>
+      <ul class="status-list" data-testid="status-list">
+        @for (c of job()!.cards; track c.index) {
+          <li>
+            <span class="name">{{ c.count }}× {{ c.name }}</span>
+            <span class="set">{{ c.set }} {{ c.collectorNumber }}</span>
+            <span class="status status-{{ c.status }}">{{ c.status }}</span>
+            @if (c.error) {
+              <span class="err">{{ c.error }}</span>
+            }
+          </li>
+        }
+      </ul>
+    </ng-template>
+  } @else if (error()) {
+    <div class="error" role="alert" data-testid="error">{{ error() }}</div>
+  } @else {
+    <p>Loading…</p>
+  }
+</div>

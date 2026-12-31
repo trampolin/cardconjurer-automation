@@ -1,0 +1,389 @@
+package api
+
+import (
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"cardconjurer-automation/pkg/common"
+	"cardconjurer-automation/pkg/report"
+	"cardconjurer-automation/pkg/runner"
+)
+
+// Job states.
+const (
+	stateRunning  = "running"
+	stateStopping = "stopping"
+	stateDone     = "done"
+)
+
+const statusPending = "pending"
+
+// JSON types of docs/api.md. Optional values are pointers without omitempty,
+// so they are always present (null).
+
+type optionsJSON struct {
+	SkipExisting    bool    `json:"skipExisting"`
+	DarkTextOnWhite bool    `json:"darkTextOnWhite"`
+	ModernTap       bool    `json:"modernTap"`
+	BottomText      *string `json:"bottomText"`
+	CardsFilter     string  `json:"cardsFilter"`
+	Workers         int     `json:"workers"`
+	Cardback        *string `json:"cardback"`
+}
+
+type summaryJSON struct {
+	Rendered     int `json:"rendered"`
+	Skipped      int `json:"skipped"`
+	Failed       int `json:"failed"`
+	NotProcessed int `json:"notProcessed"`
+	Pending      int `json:"pending"`
+}
+
+type xmlJSON struct {
+	Written bool    `json:"written"`
+	URL     *string `json:"url"`
+	Error   *string `json:"error"`
+}
+
+type cardJSON struct {
+	Index           int     `json:"index"`
+	Name            string  `json:"name"`
+	Set             string  `json:"set"`
+	CollectorNumber string  `json:"collectorNumber"`
+	Count           int     `json:"count"`
+	Status          string  `json:"status"`
+	Error           *string `json:"error"`
+	ImageURL        *string `json:"imageUrl"`
+	ThumbnailURL    *string `json:"thumbnailUrl"`
+}
+
+type jobJSON struct {
+	ID          string      `json:"id"`
+	Project     string      `json:"project"`
+	State       string      `json:"state"`
+	CreatedAt   string      `json:"createdAt"`
+	FinishedAt  *string     `json:"finishedAt"`
+	Options     optionsJSON `json:"options"`
+	Total       int         `json:"total"`
+	Summary     summaryJSON `json:"summary"`
+	Interrupted bool        `json:"interrupted"`
+	XML         xmlJSON     `json:"xml"`
+	Cards       []cardJSON  `json:"cards"`
+}
+
+type cardEventJSON struct {
+	Card    cardJSON    `json:"card"`
+	Summary summaryJSON `json:"summary"`
+	State   string      `json:"state"`
+}
+
+type cardEntry struct {
+	info   common.CardInfo
+	status string
+	err    string // empty = null
+}
+
+// event is one queued SSE message.
+type event struct {
+	payload []byte // complete wire format of the event
+	final   bool   // the done event: the stream ends after it
+}
+
+// subscriber is the queue of one SSE connection. push never blocks, so a slow
+// client cannot hold up the pipeline or other subscribers; the queue is bounded
+// by the number of events of a job (one per card plus done).
+type subscriber struct {
+	mu     sync.Mutex
+	queue  []event
+	notify chan struct{}
+}
+
+func newSubscriber() *subscriber { return &subscriber{notify: make(chan struct{}, 1)} }
+
+func (s *subscriber) push(e event) {
+	s.mu.Lock()
+	s.queue = append(s.queue, e)
+	s.mu.Unlock()
+	select {
+	case s.notify <- struct{}{}:
+	default: // a wake-up is already pending
+	}
+}
+
+func (s *subscriber) drain() []event {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	q := s.queue
+	s.queue = nil
+	return q
+}
+
+// job is one run. Immutable fields are set before it is shared; the rest is
+// guarded by mu.
+type job struct {
+	id        string
+	project   string
+	createdAt time.Time
+	opts      optionsJSON
+	dir       string // project folder
+	cardsDir  string
+	total     int
+	rn        *runner.Runner
+	now       func() time.Time
+	done      chan struct{} // closed when the job is finished
+
+	mu          sync.Mutex
+	state       string
+	finishedAt  *time.Time
+	cards       []cardEntry
+	index       map[common.CardInfo]int
+	interrupted bool
+	xmlWritten  bool
+	xmlPath     string
+	xmlErr      string
+	subs        map[*subscriber]struct{}
+}
+
+func newJob(id, project string, created time.Time, now func() time.Time, opts optionsJSON, dir, cardsDir string, cards []common.CardInfo) *job {
+	j := &job{
+		id: id, project: project, createdAt: created, now: now, opts: opts,
+		dir: dir, cardsDir: cardsDir, total: len(cards),
+		done:  make(chan struct{}),
+		state: stateRunning,
+		cards: make([]cardEntry, len(cards)),
+		index: make(map[common.CardInfo]int, len(cards)),
+		subs:  make(map[*subscriber]struct{}),
+	}
+	for i, c := range cards {
+		j.cards[i] = cardEntry{info: c, status: statusPending}
+		if _, dup := j.index[c]; !dup {
+			j.index[c] = i
+		}
+	}
+	return j
+}
+
+func formatTime(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+
+// oneLine collapses an error message to one line.
+func oneLine(err error) string {
+	parts := strings.FieldsFunc(err.Error(), func(r rune) bool { return r == '\n' || r == '\r' })
+	var kept []string
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			kept = append(kept, p)
+		}
+	}
+	if len(kept) == 0 {
+		return "unknown error"
+	}
+	return strings.Join(kept, "; ")
+}
+
+func (j *job) cardLocked(i int) cardJSON {
+	e := j.cards[i]
+	// Name is the decklist name ("Front // Back"), not GetFullName, which adds the printing.
+	name := e.info.GetNameFront()
+	if b := e.info.GetNameBack(); b != "" {
+		name += " // " + b
+	}
+	c := cardJSON{
+		Index: i, Name: name, Set: e.info.GetSet(),
+		CollectorNumber: e.info.GetCollectorNumber(), Count: e.info.GetCount(), Status: e.status,
+	}
+	if e.err != "" {
+		msg := e.err
+		c.Error = &msg
+	}
+	if e.status == string(report.StatusRendered) || e.status == string(report.StatusSkipped) {
+		img := fmt.Sprintf("/api/jobs/%s/cards/%d/image", j.id, i)
+		thumb := fmt.Sprintf("/api/jobs/%s/cards/%d/thumbnail", j.id, i)
+		c.ImageURL, c.ThumbnailURL = &img, &thumb
+	}
+	return c
+}
+
+func (j *job) summaryLocked() summaryJSON {
+	var s summaryJSON
+	for _, c := range j.cards {
+		switch report.Status(c.status) {
+		case report.StatusRendered:
+			s.Rendered++
+		case report.StatusSkipped:
+			s.Skipped++
+		case report.StatusFailed:
+			s.Failed++
+		case report.StatusNotProcessed:
+			s.NotProcessed++
+		default:
+			s.Pending++
+		}
+	}
+	return s
+}
+
+func (j *job) viewLocked() jobJSON {
+	v := jobJSON{
+		ID: j.id, Project: j.project, State: j.state, CreatedAt: formatTime(j.createdAt),
+		Options: j.opts, Total: j.total, Summary: j.summaryLocked(), Interrupted: j.interrupted,
+		Cards: make([]cardJSON, len(j.cards)),
+	}
+	if j.finishedAt != nil {
+		s := formatTime(*j.finishedAt)
+		v.FinishedAt = &s
+	}
+	for i := range j.cards {
+		v.Cards[i] = j.cardLocked(i)
+	}
+	v.XML.Written = j.state == stateDone && j.xmlWritten
+	if v.XML.Written {
+		u := fmt.Sprintf("/api/jobs/%s/order.xml", j.id)
+		v.XML.URL = &u
+	}
+	if j.xmlErr != "" {
+		msg := j.xmlErr
+		v.XML.Error = &msg
+	}
+	return v
+}
+
+func (j *job) view() jobJSON {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.viewLocked()
+}
+
+func (j *job) isActive() bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.state != stateDone
+}
+
+// sseEvent builds the wire format of one event. data must be single-line JSON.
+func sseEvent(name string, data []byte) []byte {
+	out := make([]byte, 0, len(data)+len(name)+16)
+	out = append(out, "event: "...)
+	out = append(out, name...)
+	out = append(out, "\ndata: "...)
+	out = append(out, data...)
+	out = append(out, "\n\n"...)
+	return out
+}
+
+func (j *job) publishLocked(e event) {
+	for s := range j.subs {
+		s.push(e)
+	}
+}
+
+// onResult records the final status of a card and tells the subscribers. It is
+// called from the runner's single result goroutine.
+func (j *job) onResult(r report.Result) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	i, ok := j.index[r.Card]
+	if !ok {
+		return
+	}
+	e := &j.cards[i]
+	e.status = string(r.Status)
+	e.err = ""
+	if r.Err != nil && (r.Status == report.StatusFailed || r.Status == report.StatusNotProcessed) {
+		e.err = oneLine(r.Err)
+	}
+	data, err := json.Marshal(cardEventJSON{Card: j.cardLocked(i), Summary: j.summaryLocked(), State: j.state})
+	if err != nil {
+		return // plain structs; cannot happen
+	}
+	j.publishLocked(event{payload: sseEvent("card", data)})
+}
+
+// finish marks the job done after the XML step and sends the done event.
+func (j *job) finish(out runner.Outcome, hardStopped bool) {
+	j.mu.Lock()
+	now := j.now()
+	j.state = stateDone
+	j.finishedAt = &now
+	if hardStopped {
+		j.interrupted = true
+	}
+	j.xmlWritten = out.XMLWritten && out.XMLErr == nil
+	j.xmlPath = out.XMLPath
+	if out.XMLErr != nil {
+		j.xmlErr = oneLine(out.XMLErr)
+	}
+	if data, err := json.Marshal(j.viewLocked()); err == nil {
+		j.publishLocked(event{payload: sseEvent("done", data), final: true})
+	}
+	j.subs = make(map[*subscriber]struct{})
+	j.mu.Unlock()
+	close(j.done)
+}
+
+// requestStop starts a graceful stop. It returns false if the job is done.
+func (j *job) requestStop() (jobJSON, bool) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.state == stateDone {
+		return jobJSON{}, false
+	}
+	j.state = stateStopping
+	j.interrupted = true
+	j.rn.Stop()
+	return j.viewLocked(), true
+}
+
+// subscribe returns the snapshot event and, for a running job, a subscriber
+// that receives every later event. For a finished job sub is nil and done is
+// the done event. Snapshot and registration are atomic, so no event is lost
+// or duplicated.
+func (j *job) subscribe() (snapshot []byte, sub *subscriber, done []byte) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	data, err := json.Marshal(j.viewLocked())
+	if err != nil {
+		data = []byte("{}")
+	}
+	snapshot = sseEvent("snapshot", data)
+	if j.state == stateDone {
+		return snapshot, nil, sseEvent("done", data)
+	}
+	sub = newSubscriber()
+	j.subs[sub] = struct{}{}
+	return snapshot, sub, nil
+}
+
+func (j *job) unsubscribe(s *subscriber) {
+	j.mu.Lock()
+	delete(j.subs, s)
+	j.mu.Unlock()
+}
+
+// cardPath returns the rendered front PNG path of card i if the card is
+// available. The index is the only input; no path comes from the request.
+func (j *job) cardPath(i int) (string, bool) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if i < 0 || i >= len(j.cards) {
+		return "", false
+	}
+	e := j.cards[i]
+	if e.status != string(report.StatusRendered) && e.status != string(report.StatusSkipped) {
+		return "", false
+	}
+	return filepath.Join(j.cardsDir, common.CardFileName(j.project, e.info)), true
+}
+
+// orderPath returns the XML order path if this job wrote one.
+func (j *job) orderPath() (string, bool) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.state != stateDone || !j.xmlWritten {
+		return "", false
+	}
+	return j.xmlPath, true
+}

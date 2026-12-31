@@ -1,0 +1,99 @@
+<form class="page" [formGroup]="form" (ngSubmit)="submit()">
+  <h1>New run</h1>
+
+  @if (error(); as err) {
+    <div class="error" role="alert" data-testid="error">
+      {{ err.message }}
+      @if (err.code === 'job_running' && err.jobId) {
+        <a [routerLink]="['/jobs', err.jobId]" data-testid="running-link">Open the running job</a>
+      }
+    </div>
+  }
+
+  <mat-form-field appearance="outline">
+    <mat-label>Project name</mat-label>
+    <input matInput formControlName="project" data-testid="project" />
+    <mat-hint>Files go to the project folder of this name.</mat-hint>
+    @if (form.controls.project.invalid) {
+      <mat-error>Enter a project name with at least one letter or digit.</mat-error>
+    }
+  </mat-form-field>
+
+  <mat-form-field appearance="outline">
+    <mat-label>Decklist (CSV)</mat-label>
+    <textarea
+      matInput
+      rows="10"
+      formControlName="decklistText"
+      data-testid="decklist-text"
+      placeholder="count,name,set,collector number&#10;4,Llanowar Elves,7ed,253&#10;1,&quot;Alexi, Zephyr Mage&quot;,pcy,28"
+    ></textarea>
+    <mat-hint>
+      Four columns: count, name, set, collector number. Optional header row. Quote names
+      containing commas; double-faced cards as "Front // Back".
+    </mat-hint>
+  </mat-form-field>
+
+  <div class="row">
+    <input #deck type="file" accept=".csv,text/csv,text/plain" hidden (change)="onDecklistFile($event)" data-testid="decklist-file" />
+    <button mat-stroked-button type="button" (click)="deck.click()">
+      <mat-icon>upload_file</mat-icon> Upload CSV
+    </button>
+    @if (decklistFile(); as f) {
+      <span data-testid="decklist-file-name">{{ f.name }}</span>
+      <button mat-icon-button type="button" aria-label="Remove CSV file" (click)="clearDecklistFile()">
+        <mat-icon>close</mat-icon>
+      </button>
+    }
+  </div>
+  @if (decklistProblem(); as problem) {
+    <div class="hint-error" data-testid="decklist-problem">{{ problem }}</div>
+  }
+
+  <div class="row">
+    <mat-checkbox formControlName="skipExisting">Skip existing</mat-checkbox>
+    <mat-checkbox formControlName="darkTextOnWhite">Dark text on white</mat-checkbox>
+    <mat-checkbox formControlName="modernTap">Modern tap symbol</mat-checkbox>
+  </div>
+
+  <mat-form-field appearance="outline">
+    <mat-label>Bottom text</mat-label>
+    <input matInput formControlName="bottomText" data-testid="bottom-text" />
+    <mat-hint>Leave empty for no bottom line.</mat-hint>
+  </mat-form-field>
+
+  <mat-form-field appearance="outline">
+    <mat-label>Cards filter</mat-label>
+    <input matInput formControlName="cardsFilter" data-testid="cards-filter" />
+    <mat-hint>Comma-separated front-face names; empty renders all cards.</mat-hint>
+  </mat-form-field>
+
+  <mat-form-field appearance="outline">
+    <mat-label>Workers</mat-label>
+    <input matInput type="number" min="1" [max]="maxWorkers()" formControlName="workers" data-testid="workers" />
+    @if (form.controls.workers.invalid) {
+      <mat-error>Enter a whole number from 1 to {{ maxWorkers() }}.</mat-error>
+    }
+  </mat-form-field>
+
+  <div class="row">
+    <input #back type="file" accept="image/png,image/jpeg" hidden (change)="onCardbackFile($event)" data-testid="cardback-file" />
+    <button mat-stroked-button type="button" (click)="back.click()">
+      <mat-icon>image</mat-icon> Cardback image
+    </button>
+    @if (cardbackFile(); as f) {
+      <span data-testid="cardback-file-name">{{ f.name }}</span>
+      <button mat-icon-button type="button" aria-label="Remove cardback" (click)="clearCardback()">
+        <mat-icon>close</mat-icon>
+      </button>
+    }
+  </div>
+  <div class="hint">
+    Optional, PNG or JPEG. Without an upload, a cardback from an earlier run of the same
+    project is reused.
+  </div>
+
+  <div class="row">
+    <button mat-flat-button type="submit" data-testid="run" [disabled]="!canSubmit()">RUN</button>
+  </div>
+</form>
