@@ -1,0 +1,17 @@
+{
+  "object": "card",
+  "id": "00000000-0000-0000-0000-000000000105",
+  "name": "Liliana of the Veil",
+  "lang": "en",
+  "layout": "normal",
+  "set": "isd",
+  "collector_number": "105",
+  "mana_cost": "{1}{B}{B}",
+  "type_line": "Legendary Planeswalker — Liliana",
+  "oracle_text": "+1: Each player discards a card.\n−2: Target player sacrifices a creature.\n−6: Separate all permanents target player controls into two piles. That player sacrifices all permanents in the pile of their choice.",
+  "loyalty": "3",
+  "colors": ["B"],
+  "color_identity": ["B"],
+  "artist": "Steve Argyle",
+  "frame": "2003"
+}

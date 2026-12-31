@@ -17,7 +17,7 @@ for decisions and phases.
 | 3. Remove `pkg/cardconjurer`, chromedp, `--base-url`, `--headless` | done (2026-12-31): package, `cardconjurer-ui` skill, chromedp deps and the old mana glyphs removed; `pkg/api` decoupled |
 | 4. Fidelity iterations | not started |
 | 5. PDF sheets (`pkg/sheet`) | not started |
-| 6. More layouts (DFC, split, adventure, hybrid, planeswalker, set symbol) | not started; inventory of all uncovered layouts and symbols in `docs/special-layouts.md` |
+| 6. More layouts (DFC, split, adventure, hybrid, planeswalker, set symbol) | in progress: planeswalkers (layout `normal`) done 2026-12-31; inventory of all uncovered layouts and symbols in `docs/special-layouts.md` |
 
 The chromedp-specific items (#25, #30-#33, #35-#37) were dropped with
 `pkg/cardconjurer` in phase 3 (#30, the back-name search mismatch, is obsolete: the
@@ -33,10 +33,10 @@ pipeline.
 | 40 | L | Old-style tap symbol is drawn at the modern symbol's size and looks small in rules text (Prodigal Sorcerer golden). Ask the user after the first real-art review. | `pkg/render/draw.go`, `richtext.go` |
 | 41 | L | Artist line was moved to y=1888/2100, size 0.023 (CardConjurer: 1908/2100, 0.0267) to avoid touching the bottom line; both lines still sit very close. | `pkg/render/geometry.go` |
 | 42 | L | `WithDarkTextOnWhite` affects frame letter `w` only. Artifact (`a`, light grey) cards probably have the same readability problem in print; consider extending the option when artifacts are reviewed. | `pkg/render/render.go`, `card.go` |
-| 43 | L | Unused land frame variants (`lAlliances`, `lMirage`, ...) are embedded and add to the binary size. Keep if a land-style option is planned, otherwise drop from `go:embed`. | `pkg/render/assets.go` |
+| 43 | L | Unused land frame variants (`lAlliances`, `lMirage`, ...) are embedded and add to the binary size. Keep if a land-style option is planned, otherwise drop from `go:embed`. Same for `frames/planeswalker/*.png` and `fonts/beleren-bsc.ttf` (only used by the dropped CardConjurer shield design; delete them unless wanted later). | `pkg/render/assets.go` |
 | 44 | L | No `Warm()`/preload for the asset caches; the first card of each frame pays the decode/rasterize cost. Consider for the phase-2 worker pool. | `pkg/render/assets.go` |
 | 45 | L | Basic-land glyph fill colors for W/U/B/R/C were picked by the backend from the land frames, only Forest (G) was compared with a real 7ED card. Check against real 7ED Plains/Island/Swamp/Mountain scans. | `pkg/render/basic.go` (`basicGlyphColors`) |
-| 65 | M | Planeswalkers have Scryfall layout `normal`, so they do not fail clearly as `docs/design-renderer.md` intends: they render as a normal card, loyalty abilities as plain rules text, and the `loyalty` value is dropped (not in `scryfall.Card` or `render.Card`). Should fail with `ErrUnsupported` until the planeswalker frame exists. Same silent path for dungeons, attractions and sticker sheets (`docs/special-layouts.md`, section B). Found 2026-12-31. | `pkg/scryfall/card.go` (`ToRenderCard`) |
+| 65 | L | Dungeons, Attractions and sticker sheets have Scryfall layout `normal`, so they do not fail clearly as `docs/design-renderer.md` intends: they render as normal cards (room map, attraction lights and sticker layout missing). Should fail with `ErrUnsupported` until supported (`docs/special-layouts.md`, section B). Planeswalkers, the original M case, are supported since 2026-12-31. | `pkg/scryfall/card.go` (`ToRenderCard`) |
 | 66 | L | `{P}` is Scryfall's Bloomburrow pawprint, but `symbolKey` maps it to `p.svg`, the generic Phyrexian glyph; wrong symbol, no error. `{PW}` and `{½}` have files (`planeswalker.svg`, `half.svg`) but no mapping. Full list in `docs/special-layouts.md`. | `pkg/render/richtext.go` (`symbolKey`) |
 
 ## Scryfall client (`pkg/scryfall`)

@@ -35,6 +35,9 @@ type Card struct {
 	FlavorText string
 	Power      string
 	Toughness  string
+	// Loyalty is the starting loyalty of a planeswalker ("3", "X"); ignored for other
+	// cards.
+	Loyalty string
 	// Colors are the card colors (W, U, B, R, G). Used for non-land frames.
 	Colors []string
 	// ColorIdentity is used instead of Colors to pick the frame of lands.

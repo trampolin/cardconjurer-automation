@@ -28,6 +28,7 @@ type CardFace struct {
 	FlavorText string     `json:"flavor_text,omitempty"`
 	Power      string     `json:"power,omitempty"`
 	Toughness  string     `json:"toughness,omitempty"`
+	Loyalty    string     `json:"loyalty,omitempty"`
 	Colors     []string   `json:"colors,omitempty"`
 	Artist     string     `json:"artist,omitempty"`
 	ImageURIs  *ImageURIs `json:"image_uris,omitempty"`
@@ -47,6 +48,7 @@ type Card struct {
 	FlavorText      string     `json:"flavor_text,omitempty"`
 	Power           string     `json:"power,omitempty"`
 	Toughness       string     `json:"toughness,omitempty"`
+	Loyalty         string     `json:"loyalty,omitempty"`
 	Colors          []string   `json:"colors,omitempty"`
 	ColorIdentity   []string   `json:"color_identity,omitempty"`
 	ProducedMana    []string   `json:"produced_mana,omitempty"`
@@ -86,6 +88,7 @@ func ToRenderCard(c Card) (render.Card, error) {
 		FlavorText:    c.FlavorText,
 		Power:         c.Power,
 		Toughness:     c.Toughness,
+		Loyalty:       c.Loyalty,
 		Colors:        slices.Clone(c.Colors),
 		ColorIdentity: slices.Clone(c.ColorIdentity),
 		Artist:        c.Artist,

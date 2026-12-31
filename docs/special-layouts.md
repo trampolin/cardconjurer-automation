@@ -10,8 +10,8 @@ in a 7th edition frame are user decisions and are not made here.
 - `pkg/scryfall.ToRenderCard` accepts only Scryfall `layout: "normal"`. Every other
   layout fails with `render.ErrUnsupported` and shows up as failed in the run summary.
 - `render.Card` is single-faced: name, mana cost, type line, Oracle text, flavor, P/T,
-  colors, color identity, artist. There is no field for loyalty, defense, faces, level
-  bands, chapters or a color indicator.
+  loyalty (planeswalkers), colors, color identity, artist. There is no field for
+  defense, faces, level bands, chapters or a color indicator.
 - The art fallback uses the top-level `image_uris.art_crop`. Transform, modal DFC,
   battle and other two-sided cards have no top-level image, only per-face images
   (`card_faces[].image_uris`), so the art lookup would fail for them too.
@@ -77,7 +77,7 @@ silently wrong.
 
 | Card kind | Example | What happens today | What is missing |
 |---|---|---|---|
-| Planeswalker | Kaito Shizuki (neo 226, layout `normal`, `loyalty: "3"`) | Renders as a normal card; loyalty abilities are plain rules text; the loyalty (`loyalty` field) is not mapped and not drawn. No error. Backlog #65 | Planeswalker frame with loyalty box and loyalty cost icons (`+1.svg`, `-3.svg`, ... exist in the symbols). `docs/design-renderer.md` names `packPlaneswalkerSeventh.js` as the reference |
+| Planeswalker | Kaito Shizuki (neo 226, layout `normal`, `loyalty: "3"`) | **Supported since 2026-12-31** (single-faced, layout `normal`; see `docs/design-renderer.md`, "Planeswalkers"). Transform and modal DFC planeswalkers still fail with their layout | Planeswalker faces of DFCs |
 | Dungeon | Lost Mine of Phandelver (tafr 21) | Renders room text as rules text on a normal frame | Dungeon map layout with rooms and arrows; probably out of scope |
 | Attraction | Balloon Stand (unf 200a) | Renders as an artifact | Attraction lights (numbers 1-6) on the right edge |
 | Stickers | Carnival Elephant Meteor (sunf 7) | `{TK}` symbols render, but the sticker sheet becomes a normal card | Sticker sheet layout; probably out of scope |

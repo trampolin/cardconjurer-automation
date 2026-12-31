@@ -59,6 +59,9 @@ func TestGolden(t *testing.T) {
 	for _, fx := range fixtures {
 		cases = append(cases, goldenCase{fx.file, fx.card, nil})
 	}
+	for _, fx := range planeswalkerFixtures {
+		cases = append(cases, goldenCase{fx.file, fx.card, nil})
+	}
 	for _, fx := range variantFixtures {
 		cases = append(cases, goldenCase{fx.file, fx.card, fx.opts})
 	}

@@ -27,7 +27,7 @@ golden images.
 | Card data | Scryfall, current Oracle wording. Flavor text and artist from the printing in the decklist (set + collector). |
 | Artwork | Custom artwork from the artworks folder first (current `findArtwork` rules), fallback to Scryfall `art_crop` of the printing. |
 | Set symbol | None for now (maybe a custom set symbol later). |
-| Layouts | Start with normal single-faced cards. Everything else (DFC, split, adventure, planeswalker, saga, battle, ...) fails clearly and comes later, one at a time. |
+| Layouts | Start with normal single-faced cards. Everything else (DFC, split, adventure, planeswalker, saga, battle, ...) fails clearly and comes later, one at a time. Planeswalkers (single-faced) are supported since 2026-12-31, see "Planeswalkers" below. |
 | Quality bar | Priority 1 is a good-looking 7th edition card, not pixel parity with CardConjurer. Expect a few iterations. |
 | Order | Renderer first, PDF sheets later. |
 
@@ -58,6 +58,20 @@ golden images.
 | Legacy path | `main.go` switches to the native pipeline only (no `--renderer` flag) and drops the now meaningless `--base-url` and `--headless` flags. `pkg/cardconjurer` stayed in the tree, unused, until phase 3 deleted it and the chromedp dependency (done 2026-12-31). |
 | New CLI flags | `--dark-text-on-white` (default off), `--modern-tap` (default off = old-style tap), `--bottom-text` (default `Proxy - not for sale`), `--scryfall-cache` (default `os.UserCacheDir()/cardconjurer-automation/scryfall`). |
 | Live check | After the change, the tester may run one CLI run against Scryfall with 1-3 cards into a temp dir. |
+
+### Planeswalkers (user, 2026-12-31)
+
+First layout of phase 6. Inventory of the other layouts: `docs/special-layouts.md`.
+
+| Topic | Decision |
+|---|---|
+| Base | Port CardConjurer's `packPlaneswalkerSeventh.js` + `versionPlaneswalker.js`: the normal 7th edition frames, masks and art box stay; title, mana cost and type line as on other cards. No real 7ED planeswalker exists, so this is the reference. |
+| Scope | Scryfall layout `normal` with `Planeswalker` in the type line. Transform and modal DFC planeswalkers stay unsupported (their layouts still fail). |
+| Loyalty cost icons | A shield per ability over the left frame edge, drawn by us as a vector shape (`pkg/render/pwshield.go`): plus points up, minus points down, 0 flat. Filled with an opaque patch of this card's rules box texture (lightly darkened), black outline, raised bevel (light top/left, dark bottom/right), small drop shadow, no colon. Cost in MPlantin, black, no shadow, on every frame (also under `WithDarkTextOnWhite`), centered by ink bounds; U+2212 is drawn as en dash. Abilities without a cost (static lines) get no shield and use the wider text box. |
+| Starting loyalty | The same flat (neutral) shield style, about the size of the ability shields, centered on the P/T box; number in MPlantin, black, centered by ink bounds. No P/T on planeswalkers. |
+| Ability separation | Ability heights are computed from the text (CardConjurer needs manual heights), one shared font size shrinks until all blocks fit. Thin divider lines between blocks (chosen in the golden review over spacing only and over CardConjurer's modern stripes). |
+| Open fine-tuning | Two-digit costs (`−10`, `−12`) fill the cost shield nearly edge to edge; the first ability line sits close to the rules box top on Teferi/Liliana. Not changed yet; revisit on real decklists (phase 4). |
+| How we got there (2026-12-31) | 1) Ported CardConjurer's glossy shield PNGs + Beleren; compared on Jace against inline SVG icons, text-only costs, a loyalty shield, dividers and stripes; user kept shields + dividers + loyalty shield. 2) User found the PNG shields and Beleren too modern for 7ED: replaced by vector shields with MPlantin numbers. 3) Fill from the frame texture right under the shield looked transparent; an offset frame-stone patch looked "much better". 4) Compared stone fill against rules box fill (`-textbox` goldens); user picked the rules box fill with black numbers. All variant code was removed; the CardConjurer shield PNGs and `beleren-bsc.ttf` are no longer used. |
 
 ## Reference material
 

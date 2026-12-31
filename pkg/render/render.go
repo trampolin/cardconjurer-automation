@@ -55,6 +55,13 @@ func (r *Renderer) Render(c Card, art image.Image, opts ...Option) (*image.RGBA,
 	if err != nil {
 		return nil, fmt.Errorf("card %q: %w", c.Name, err)
 	}
+	var pwBody *pwCard
+	if isPlaneswalker(c.TypeLine) {
+		var err error
+		if pwBody, err = buildPlaneswalker(c); err != nil {
+			return nil, fmt.Errorf("card %q: %w", c.Name, err)
+		}
+	}
 
 	layers := spec.layers()
 	cw, ch := cardPxW, cardPxH
@@ -80,6 +87,20 @@ func (r *Renderer) Render(c Card, art image.Image, opts ...Option) (*image.RGBA,
 	e, err := newEnv(r.a, cw, ch, o.modernTap)
 	if err != nil {
 		return nil, fmt.Errorf("card %q: %w", c.Name, err)
+	}
+	if pwBody != nil {
+		// The shields are filled with the rules box texture: the frame image of the
+		// (left) rules layer.
+		shieldTex := frames[0]
+		for i, l := range layers {
+			if l.Mask == "rules" {
+				shieldTex = frames[i]
+				break
+			}
+		}
+		if err := e.drawPlaneswalker(card, pwBody, shieldTex); err != nil {
+			return nil, fmt.Errorf("card %q: %w", c.Name, err)
+		}
 	}
 	if isBasic {
 		if err := r.drawBasicSymbol(card, basicSym); err != nil {
@@ -182,8 +203,10 @@ func buildTexts(c Card, o options, spec frameSpec, basic bool) ([]fieldText, err
 	add(fieldStyle{box: typeBox, size: typeSize, font: fontPlantin, color: light,
 		shadowX: 0.002, shadowY: 0.0015, oneLine: true}, typ)
 
-	// Basic lands show a big mana symbol (drawn by Render) instead of rules text.
-	if !basic {
+	// Basic lands show a big mana symbol (drawn by Render) instead of rules text;
+	// planeswalker abilities are laid out by drawPlaneswalker.
+	pw := isPlaneswalker(c.TypeLine)
+	if !basic && !pw {
 		rules, err := buildRulesParagraphs(c.OracleText, c.FlavorText)
 		if err != nil {
 			return nil, err
@@ -193,7 +216,10 @@ func buildTexts(c Card, o options, spec frameSpec, basic bool) ([]fieldText, err
 		}
 	}
 
-	if c.Power != "" && c.Toughness != "" {
+	// A planeswalker has no P/T; its starting loyalty is drawn by drawPlaneswalker on a
+	// shield (black MPlantin numbers on a rules-texture plate, whatever the text color
+	// option is).
+	if !pw && c.Power != "" && c.Toughness != "" {
 		pt, err := one(c.Power+"/"+c.Toughness, false)
 		if err != nil {
 			return nil, err
