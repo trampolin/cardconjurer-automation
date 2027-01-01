@@ -94,6 +94,10 @@ func TestSagaFrameEdge(t *testing.T) {
 	}{
 		{"two-color land saga uses the land frame", Card{TypeLine: "Land \u2014 Saga", ColorIdentity: []string{"W", "U"}}, "l", nil},
 		{"colorless land saga", Card{TypeLine: "Land \u2014 Saga"}, "l", nil},
+		{"colorless artifact land saga stays land", Card{TypeLine: "Artifact Land \u2014 Saga"}, "l", nil},
+		{"colorless non-artifact saga", Card{TypeLine: "Enchantment \u2014 Saga"}, "c", nil},
+		{"Artifact as a subtype does not count", Card{TypeLine: "Enchantment \u2014 Saga Artifact"}, "c", nil},
+		{"colorless artifact creature saga", Card{TypeLine: "Artifact Enchantment Creature \u2014 Saga Construct"}, "a", nil},
 		{"artifact saga with a colored cost", Card{TypeLine: "Artifact Enchantment \u2014 Saga", ManaCost: "{2}{U}", Colors: []string{"U"}}, "u", nil},
 		{"three colors", Card{TypeLine: "Enchantment \u2014 Saga", Colors: []string{"W", "U", "B"}}, "m", nil},
 		{"duplicate colors count once", Card{TypeLine: "Enchantment \u2014 Saga", Colors: []string{"R", "R"}}, "r", nil},

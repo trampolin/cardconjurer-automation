@@ -234,10 +234,16 @@ func paintShape(dst *image.RGBA, r image.Rectangle, inside func(x, y float64) bo
 	}
 }
 
-// limitTitle shortens the title box of a marked face so that the title ends left of the
-// right-end marker or the mana cost (the plain title box overlaps the cost area, and a
-// marker pushes the title right, so a long title would run into the symbols). It returns
-// the pixel width of the mana cost.
+// titleMinW is the smallest width (fraction of the card width) limitTitle leaves the title.
+const titleMinW = 0.2
+
+// limitTitle shortens the title box of any card so that the title ends inrGap (0.012 W)
+// left of the right-end marker or the mana cost (the plain title box overlaps the cost
+// area, and a marker pushes the title right, so a long title would run into the symbols).
+// A title without a cost or marker keeps its box. It returns the pixel width of the mana
+// cost. costW is measured at the full manaSize, symbol spacing included, as the cost is
+// drawn, so the real gap to the leftmost symbol can only be a little larger than 0.012 W.
+// The limited title never gets narrower than titleMinW, however wide the cost is.
 func limitTitle(e *env, text []fieldText, f Face, manaCost string) (costW float64, err error) {
 	if manaCost != "" {
 		segs, err := parseManaCost(manaCost)
@@ -259,7 +265,7 @@ func limitTitle(e *env, text []fieldText, f Face, manaCost string) (costW float6
 		}
 		b := &text[i].style.box
 		if w := limit/float64(e.w) - b.x; w < b.w {
-			b.w = w
+			b.w = max(w, titleMinW)
 		}
 	}
 	return costW, nil

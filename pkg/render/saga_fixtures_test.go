@@ -72,8 +72,13 @@ var (
 	}
 	sagaBahamut = Card{
 		Name: "Summon: Bahamut", ManaCost: "{9}", TypeLine: "Enchantment Creature \u2014 Saga Dragon",
-		OracleText: "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after IV.)\nI, II \u2014 Destroy up to one target nonland permanent.\nIII \u2014 Draw two cards.\nFlying",
-		Power:      "9", Toughness: "9", Colors: []string{}, ColorIdentity: []string{}, Artist: "Test",
+		OracleText: "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after IV.)\nI, II \u2014 Destroy up to one target nonland permanent.\nIII \u2014 Draw two cards.\nIV \u2014 Mega Flare \u2014 This creature deals damage equal to the total mana value of other permanents you control to each opponent.\nFlying",
+		Power:      "9", Toughness: "9", Colors: []string{}, ColorIdentity: []string{}, Artist: "Arif Wijaya",
+	}
+	sagaGreatestShow = Card{
+		Name: "Greatest Show in the Multiverse", ManaCost: "{7}", TypeLine: "Artifact Enchantment \u2014 Saga",
+		OracleText: "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\nAs an additional cost to cast this spell, exile five instant and/or sorcery cards you own with the same artist and different names from outside the game.\nI, II, III \u2014 Choose one of the exiled cards at random. You may cast it without paying its mana cost.",
+		Colors:     []string{}, ColorIdentity: []string{}, Artist: "Alix Branwyn",
 	}
 	sagaFableFront = Card{
 		Name: "Fable of the Mirror-Breaker", ManaCost: "{2}{R}", TypeLine: "Enchantment \u2014 Saga",
@@ -106,6 +111,8 @@ var sagaFixtures = []struct {
 	{"saga-urzas-saga", sagaUrza, nil, true},
 	{"saga-elder-dragon-war", sagaElderDragonWar, nil, true},
 	{"saga-knights-of-round", sagaKnights, nil, true},
+	{"saga-greatest-show", sagaGreatestShow, nil, true},
+	{"saga-bahamut", sagaBahamut, nil, true},
 	{"dfc-fable-front", sagaFableFront, nil, true},
 	{"dfc-fable-back", sagaFableBack, nil, false},
 }

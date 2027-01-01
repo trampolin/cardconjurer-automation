@@ -140,11 +140,11 @@ func (r *Renderer) renderCard(c Card, art image.Image, o options) (*image.RGBA, 
 			return nil, fmt.Errorf("card %q: %w", c.Name, err)
 		}
 	}
+	costW, err := limitTitle(e, text, c.Face, strings.TrimSpace(c.ManaCost))
+	if err != nil {
+		return nil, fmt.Errorf("card %q: %w", c.Name, err)
+	}
 	if c.Face.hasMarker() {
-		costW, err := limitTitle(e, text, c.Face, strings.TrimSpace(c.ManaCost))
-		if err != nil {
-			return nil, fmt.Errorf("card %q: %w", c.Name, err)
-		}
 		drawFaceMarker(card, c.Face, costW)
 	}
 	if c.Face.hasHint() {

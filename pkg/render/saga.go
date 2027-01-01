@@ -35,6 +35,14 @@ const (
 	sagaReminderMinScale = 0.80   // the reminder shrinks to this share of its size, then its area grows
 	sagaReminderGap      = 0.010  // gap (H) between a grown reminder and the first chapter
 
+	// The banner's curve needs room: its right edge (measured from the saga frames, see
+	// sagabanner_test.go) is left of x 0.08 above y 0.238, then runs right to x 0.1227 at
+	// y 0.2857 and stays at x <= 0.1247 below. The reminder column starts at x 0.1 (150 px
+	// at 1500), where the edge is at x 143 at y 0.2619 and at x 149 at y 0.2667. The
+	// reminder keeps that column only when the whole block ends above this y; otherwise
+	// the whole block uses the chapter text column (x 0.1447, 30 px clear of the banner).
+	sagaBannerFreeY = 0.2667
+
 	sagaChapterX      = 0.1447 // chapter text box
 	sagaChapterW      = 0.32
 	sagaChapterTop    = 0.2896 // first divider / block top
@@ -71,7 +79,7 @@ func IsSaga(typeLine string) bool {
 
 // selectSagaFrame picks the saga frame: one color -> that letter, two or more -> m, a
 // land -> l (from the color identity, like the other frames). A colorless non-land saga
-// has no frame (there is no artifact saga frame) and fails with ErrUnsupported.
+// gets the artifact frame a when its type line has Artifact, else the colorless frame c.
 func selectSagaFrame(c Card) (frameSpec, error) {
 	isLand := strings.Contains(c.TypeLine, "Land")
 	src := c.Colors
@@ -90,10 +98,19 @@ func selectSagaFrame(c Card) (frameSpec, error) {
 		f = strings.ToLower(colors[0])
 	case len(colors) >= 2:
 		f = "m"
+	case isArtifact(c.TypeLine):
+		f = "a"
 	default:
-		return frameSpec{}, fmt.Errorf("colorless non-land Saga has no frame: %w", ErrUnsupported)
+		f = "c"
 	}
 	return frameSpec{Frame: f, Pinline: f, Rules: f}, nil
+}
+
+// isArtifact reports whether the card types (the type line before the em dash) contain
+// Artifact; a subtype named Artifact does not count.
+func isArtifact(typeLine string) bool {
+	types, _, _ := strings.Cut(typeLine, "\u2014")
+	return slices.Contains(strings.Fields(types), "Artifact")
 }
 
 // sagaFooterBox narrows a centered footer line box so that it ends left of the P/T box of
@@ -256,6 +273,7 @@ type sagaPlan struct {
 	remSize float64 // reminder font size
 	remLay  layoutResult
 	remY    float64 // top of the first reminder line
+	remX    float64 // left edge of the reminder lines
 
 	size    float64 // shared chapter font size
 	scale   float64 // marker scale (1 = normal)
@@ -292,14 +310,31 @@ func (e *env) sagaSolve(b *sagaBody) (sagaPlan, error) {
 	if len(b.reminder) > 0 {
 		box := sagaReminderBox.px(e.w, e.h)
 		base := sagaReminderSize * H
-		lp := layoutParams{Width: box.w, FlavorUp: flavorUpFraction * H}
-		// The ok result is ignored on purpose: when even the smallest size does not fit,
-		// shrinkToFit returns that minimum size and the reminder area grows below.
-		sz, _ := shrinkToFit(base, sagaReminderMinScale*base, 1, func(s float64) bool {
-			lp.Size, lp.MaxHeight = s, box.h
-			return layoutText(b.reminder, lp, measure).Fits
+		// Two passes. First the wide reminder column (x 0.1): kept when the whole block,
+		// centered in the box, ends above sagaBannerFreeY (above the banner's curve).
+		// Otherwise the whole block is laid out in the chapter text column, which the
+		// banner never reaches; the usual shrink and grow rules apply there.
+		centered := func(l layoutResult, s float64) float64 { return box.y + (box.h-l.Height+s*0.15)/2 }
+		wide := layoutParams{Width: box.w, FlavorUp: flavorUpFraction * H}
+		sz, okWide := shrinkToFit(base, sagaReminderMinScale*base, 1, func(s float64) bool {
+			wide.Size = s
+			l := layoutText(b.reminder, wide, measure)
+			return l.Fits && l.Height <= box.h && centered(l, s)+l.Height <= sagaBannerFreeY*H
 		})
-		lp.Size, lp.MaxHeight = sz, 0
+		colX := box.x
+		lp := wide
+		if !okWide {
+			colX = sagaChapterX * W
+			lp.Width = sagaChapterW * W
+			// The ok result is ignored on purpose: when even the smallest size does not
+			// fit, shrinkToFit returns that minimum size and the reminder area grows below.
+			sz, _ = shrinkToFit(base, sagaReminderMinScale*base, 1, func(s float64) bool {
+				lp.Size = s
+				l := layoutText(b.reminder, lp, measure)
+				return l.Fits && l.Height <= box.h
+			})
+		}
+		lp.Size = sz
 		lay := layoutText(b.reminder, lp, measure)
 		if e.err != nil {
 			return sagaPlan{}, e.err
@@ -307,13 +342,13 @@ func (e *env) sagaSolve(b *sagaBody) (sagaPlan, error) {
 		if !lay.Fits {
 			return sagaPlan{}, fmt.Errorf("saga reminder text: %w", ErrTextOverflow)
 		}
-		plan.remSize, plan.remLay = sz, lay
+		top := box.y
 		if lay.Height <= box.h {
-			plan.remY = box.y + (box.h-lay.Height+sz*0.15)/2
+			top = centered(lay, sz)
 		} else {
-			plan.remY = box.y
 			areaTop = max(areaTop, box.y+lay.Height+sagaReminderGap*H)
 		}
+		plan.remSize, plan.remLay, plan.remX, plan.remY = sz, lay, colX, top
 	}
 
 	areaH := sagaChapterBottom*H - areaTop
@@ -415,7 +450,7 @@ func (e *env) drawSaga(dst, tex *image.RGBA, b *sagaBody) error {
 	W, H := float64(e.w), float64(e.h)
 
 	if len(b.reminder) > 0 {
-		if err := e.drawLayout(dst, plan.remLay, sagaReminderBox.x*W, plan.remY, plan.remSize); err != nil {
+		if err := e.drawLayout(dst, plan.remLay, plan.remX, plan.remY, plan.remSize); err != nil {
 			return err
 		}
 	}
@@ -487,11 +522,11 @@ func (r *Renderer) renderSaga(c Card, art image.Image, o options) (*image.RGBA, 
 	if err := e.drawSaga(card, r.a.sagaShieldTex("saga/"+spec.Frame, frame), body); err != nil {
 		return nil, fmt.Errorf("card %q: %w", c.Name, err)
 	}
+	costW, err := limitTitle(e, text, c.Face, strings.TrimSpace(c.ManaCost))
+	if err != nil {
+		return nil, fmt.Errorf("card %q: %w", c.Name, err)
+	}
 	if c.Face.hasMarker() {
-		costW, err := limitTitle(e, text, c.Face, strings.TrimSpace(c.ManaCost))
-		if err != nil {
-			return nil, fmt.Errorf("card %q: %w", c.Name, err)
-		}
 		drawFaceMarkerDY(card, c.Face, costW, (sagaTitleY-titleBox.y)*float64(ch))
 	}
 	for _, t := range text {

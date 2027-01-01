@@ -12,7 +12,8 @@ with two halves side by side (classic, fuse, Rooms; "Split cards" in
 `docs/design-renderer.md`); aftermath and cards with 3+ halves still fail. Sections A
 and C below still describe the state before that work where they mention these layouts.
 Sagas (`saga` layout, Saga faces of DFCs, creature sagas) are supported since
-2027-01-01 in a retro saga frame; colorless non-land sagas still fail. See "Sagas" in
+2027-01-01 in a retro saga frame (artifact and colorless saga frames generated from
+the 7th edition frames). See "Sagas" in
 `docs/design-renderer.md`.
 
 ## What is supported today

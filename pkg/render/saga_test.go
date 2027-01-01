@@ -111,8 +111,8 @@ func TestSagaFrame(t *testing.T) {
 		{"green", sagaEnts, "g", nil},
 		{"two colors", sagaBlink, "m", nil},
 		{"land from identity", sagaUrza, "l", nil},
-		{"colorless creature saga", sagaBahamut, "", ErrUnsupported},
-		{"colorless artifact saga", Card{TypeLine: "Artifact Enchantment \u2014 Saga", ManaCost: "{7}"}, "", ErrUnsupported},
+		{"colorless creature saga", sagaBahamut, "c", nil},
+		{"colorless artifact saga", sagaGreatestShow, "a", nil},
 		{"unknown color", Card{TypeLine: "Enchantment \u2014 Saga", Colors: []string{"X"}}, "", ErrUnsupported},
 	}
 	for _, tc := range tests {
@@ -128,10 +128,11 @@ func TestSagaFrame(t *testing.T) {
 	}
 }
 
-func TestRenderSagaBahamutUnsupported(t *testing.T) {
-	img, err := Render(sagaBahamut, nil)
-	if !errors.Is(err, ErrUnsupported) || img != nil {
-		t.Errorf("Render = %v, %v; want ErrUnsupported", img, err)
+func TestRenderColorlessSagas(t *testing.T) {
+	for _, c := range []Card{sagaBahamut, sagaGreatestShow} {
+		if img, err := Render(c, nil); err != nil || img == nil {
+			t.Errorf("Render(%s) = %v, %v", c.Name, img, err)
+		}
 	}
 }
 
@@ -144,7 +145,7 @@ func TestRenderSagaNoChapters(t *testing.T) {
 }
 
 func TestSagaFramesSize(t *testing.T) {
-	for _, f := range []string{"w", "u", "b", "r", "g", "m", "l"} {
+	for _, f := range []string{"w", "u", "b", "r", "g", "m", "l", "a", "c"} {
 		data, err := assetFS.ReadFile("assets/frames/saga/" + f + ".png")
 		if err != nil {
 			t.Fatal(err)
