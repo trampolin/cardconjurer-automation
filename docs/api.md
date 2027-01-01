@@ -96,13 +96,19 @@ The same rules apply to the CLI (`go run . deck.txt`) and to `POST /api/jobs`
 
 ### Detection
 
-After stripping a UTF-8 BOM, the first line that is not blank decides: if it reads as
-a CSV record with at least 2 fields whose first field (trimmed) is an integer or the
-word `count` (case-insensitive), the whole input is the 4-column CSV with its existing
-rules (so `1,Island,lea` fails with the CSV field-count error for line 1). Otherwise the
-whole input is a name list (`1 Urza, Lord High Artificer` and `Alexi, Zephyr Mage` are
-name-list lines). A file name or extension plays no role. Mixing both formats in one
-input is not supported.
+After stripping a UTF-8 BOM, the first line that is not blank decides. The whole input
+is the 4-column CSV with its existing rules if that line reads as a CSV record and
+
+- has at least 2 fields and its first field (trimmed) is an integer or the word
+  `count` (case-insensitive), so `1,Island,lea` fails with the CSV field-count error
+  for line 1; or
+- has exactly 4 fields (a header with any wording, e.g.
+  `Quantity,Name,Edition code,Collector number`) and the next non-blank line reads as
+  a CSV record with at least 2 fields whose first field (trimmed) is an integer.
+
+Otherwise the whole input is a name list (`1 Urza, Lord High Artificer`,
+`Alexi, Zephyr Mage` and a lone `a,b,c,d` are name-list lines). A file name or
+extension plays no role. Mixing both formats in one input is not supported.
 
 ### Name list
 

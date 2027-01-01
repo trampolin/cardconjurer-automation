@@ -319,6 +319,20 @@ func TestNameListInvalid(t *testing.T) {
 	e.mustExist(e.projectFile("deck.txt"), false)
 }
 
+func TestCSVJobQuantityHeaderIsCSV(t *testing.T) {
+	e := newEnv(t, envOpts{})
+	csvText := "Quantity,Name,Edition code,Collector number\n1,Card A,7ed,1\n1,Card B,7ed,2\n"
+	v := e.startJobNL(text("project", "deck"), text("decklistText", csvText))
+	if v.DecklistFormat != "csv" || v.Resolving {
+		t.Errorf("job = %+v", v)
+	}
+	e.waitDone(v.ID)
+	got := e.nlJob(v.ID)
+	if got.DecklistFormat != "csv" || len(got.Cards) != 2 || *got.Cards[0].Set != "7ed" {
+		t.Errorf("done = %+v", got)
+	}
+}
+
 func TestCSVJobFormatFields(t *testing.T) {
 	e := newEnv(t, envOpts{})
 	v := e.startJobNL(text("project", "deck"), text("decklistText", deck2))

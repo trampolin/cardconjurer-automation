@@ -77,6 +77,7 @@ Added 2026-12-31 (reviewed, one fix round, live-checked with 3 cards).
 | 74 | L | MDFC ▶/◀ markers are small and the dark outline takes up a fair part of the fill at print size. Possible later tweak (thinner outline or slightly larger). | `pkg/render/dfcmarker.go` |
 | 84 | L | Name lists: `writeFileAtomic` exists twice (`main.go` and `pkg/api`); could move to a small shared internal package. A name containing both `"` and `'` cannot be searched and reports the generic "no paper printing" message (no such card exists today). Archidekt `[Category]` suffixes and Moxfield `#tags` are not stripped and fail the lookup. | `main.go`, `pkg/api`, `pkg/scryfall/oldest.go`, `pkg/decklist_parser/names.go` |
 | 85 | L | Name lists under a cards filter still look up every row (so the resolved CSV holds the whole deck); on a new large deck this costs one search per distinct name (2/s) even for a one-card filter. | `pkg/resolver`, `main.go`, `pkg/api/create.go` |
+| 87 | L | Format detection (fixed 2027-01-01 for headers of any wording): a header-only CSV (a 4-field header with no card row, e.g. `Quantity,Name,Edition code,Collector number`) is detected as a name list, so the header is looked up as a card name and fails as not found (before 9afec4a: empty CSV). Detection splits on `\n`, so a quoted header field spanning lines is misread (pre-existing, very rare). Detection reads lines with lazy quotes, `ParseReader` strictly, so a stray quote gives a CSV quote error (intended). | `pkg/decklist_parser/names.go` (`DetectFormat`) |
 
 ## Naming and MPC order (Go)
 

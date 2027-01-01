@@ -67,6 +67,7 @@ Full rules in `docs/api.md`, "Decklist formats" (shared by CLI and web UI).
 | Topic | Decision |
 |---|---|
 | Input | Besides the 4-column CSV, a plain list of card names, one per line, optional count (`sol ring`, `4 forest`). Accepted by the CLI (any file, e.g. `deck.txt`) and the web UI (text box and upload); the format is detected from the first non-blank line. |
+| CSV header wording (2027-01-01) | A CSV header may use any wording (`Quantity,Name,Edition code,Collector number`): a first line with exactly 4 fields followed by a row with an integer first field is CSV. Fixes the regression from the name-list change, which only recognised a `count` header. |
 | Printing | Rows without set and number get the **oldest printing**: paper only, no oversized, no gold-bordered reprints (World Championship decks, Collectors' Edition), no memorabilia sets; promos count. |
 | Several arts in the oldest set | One printing for all copies: the lowest collector number (`4 forest` -> 4 x lea 294). Other arts via the card modal. |
 | Extra syntax | `4x Forest` counts; `(SET) 123` at the end pins that printing (Moxfield/Arena exports); comments (`#`, `//`) and section headers (`Deck`, `Sideboard`, `Commander`, ...) are ignored. Orchestrator additions (not asked): cards of all sections are included; a trailing `*F*` / `*E*` is ignored. |

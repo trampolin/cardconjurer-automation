@@ -40,26 +40,57 @@ var (
 
 func stripBOM(data []byte) []byte { return bytes.TrimPrefix(data, utf8BOM) }
 
+// csvRecord reads one line as a CSV record (any field count, lazy quotes).
+func csvRecord(line string) ([]string, bool) {
+	r := csv.NewReader(strings.NewReader(line))
+	r.FieldsPerRecord = -1
+	r.LazyQuotes = true
+	rec, err := r.Read()
+	return rec, err == nil
+}
+
 // DetectFormat returns the format of a decklist: after a UTF-8 BOM, the first
-// line that is not blank decides. If it reads as a CSV record with at least two
-// fields whose first field (trimmed) is an integer or the word "count" (any
-// case), the input is CSV (a wrong field count is then the CSV parser's error),
-// otherwise a name list. An input without any non-blank line counts as CSV.
+// line that is not blank decides. The input is CSV if that line reads as a CSV
+// record and
+//   - has at least two fields and its first field (trimmed) is an integer or
+//     the word "count" (any case); a wrong field count is then the CSV parser's
+//     error; or
+//   - has exactly four fields (a header of any wording) and the next non-blank
+//     line reads as a CSV record with at least two fields whose first field
+//     (trimmed) is an integer.
+//
+// Otherwise it is a name list. An input without any non-blank line counts as
+// CSV.
 func DetectFormat(data []byte) Format {
-	for _, line := range strings.Split(string(stripBOM(data)), "\n") {
+	lines := strings.Split(string(stripBOM(data)), "\n")
+	for i, line := range lines {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
-		r := csv.NewReader(strings.NewReader(line))
-		r.FieldsPerRecord = -1
-		r.LazyQuotes = true
-		rec, err := r.Read()
-		if err == nil && len(rec) >= 2 {
-			first := strings.TrimSpace(rec[0])
-			if _, convErr := strconv.Atoi(first); convErr == nil || strings.EqualFold(first, "count") {
-				return FormatCSV
+		rec, ok := csvRecord(line)
+		if !ok || len(rec) < 2 {
+			return FormatNames
+		}
+		first := strings.TrimSpace(rec[0])
+		if _, err := strconv.Atoi(first); err == nil || strings.EqualFold(first, "count") {
+			return FormatCSV
+		}
+		if len(rec) != 4 {
+			return FormatNames
+		}
+		for _, next := range lines[i+1:] {
+			next = strings.TrimSpace(next)
+			if next == "" {
+				continue
 			}
+			nrec, ok := csvRecord(next)
+			if ok && len(nrec) >= 2 {
+				if _, err := strconv.Atoi(strings.TrimSpace(nrec[0])); err == nil {
+					return FormatCSV
+				}
+			}
+			return FormatNames
 		}
 		return FormatNames
 	}
