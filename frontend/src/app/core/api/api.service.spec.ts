@@ -73,6 +73,59 @@ describe('ApiService', () => {
     expect(req.request.method).toBe('POST');
   });
 
+  it('gets the artwork of a card', () => {
+    let got: unknown;
+    api.getArtwork('j1', 2).subscribe((a) => (got = a));
+    const req = http.expectOne('/api/jobs/j1/cards/2/artwork');
+    expect(req.request.method).toBe('GET');
+    req.flush({ faces: [{ face: 0, name: 'A', customArtwork: null }] });
+    expect(got).toEqual({ faces: [{ face: 0, name: 'A', customArtwork: null }] });
+  });
+
+  it('uploads artwork as multipart field artwork', () => {
+    let got: unknown;
+    api.uploadArtwork('j1', 2, 1, new File(['x'], 'a.png')).subscribe((j) => (got = j));
+    const req = http.expectOne('/api/jobs/j1/cards/2/artwork/1');
+    expect(req.request.method).toBe('PUT');
+    expect((req.request.body as FormData).get('artwork')).toBeInstanceOf(File);
+    req.flush(makeJob());
+    expect(got).toEqual(makeJob());
+  });
+
+  it('clears artwork', () => {
+    api.clearArtwork('j1', 2, 0).subscribe();
+    const req = http.expectOne('/api/jobs/j1/cards/2/artwork/0');
+    expect(req.request.method).toBe('DELETE');
+    req.flush(makeJob());
+  });
+
+  it('unwraps the printings list', () => {
+    let got: unknown;
+    api.getPrintings('j1', 0).subscribe((p) => (got = p));
+    const req = http.expectOne('/api/jobs/j1/cards/0/printings');
+    expect(req.request.method).toBe('GET');
+    req.flush({ printings: [] });
+    expect(got).toEqual([]);
+  });
+
+  it('puts the chosen printing as JSON', () => {
+    api.setPrinting('j1', 0, 'm10', '146').subscribe();
+    const req = http.expectOne('/api/jobs/j1/cards/0/printing');
+    expect(req.request.method).toBe('PUT');
+    expect(req.request.body).toEqual({ set: 'm10', collectorNumber: '146' });
+    req.flush(makeJob());
+  });
+
+  it('maps edit errors', () => {
+    let err: ApiError | undefined;
+    api.setPrinting('j1', 0, 'm10', '1').subscribe({ error: (e) => (err = e) });
+    http.expectOne('/api/jobs/j1/cards/0/printing').flush(
+      { error: { code: 'busy', message: 'edit in progress', jobId: null } },
+      { status: 409, statusText: 'Conflict' },
+    );
+    expect(err?.code).toBe('busy');
+  });
+
   it('maps the contract error shape', () => {
     let err: ApiError | undefined;
     api.createJob(base).subscribe({ error: (e) => (err = e) });

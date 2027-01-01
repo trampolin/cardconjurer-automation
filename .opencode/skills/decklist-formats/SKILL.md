@@ -34,7 +34,8 @@ Rules as implemented:
 - Optional header: only the **first** row is skipped, and only if its count is not an
   integer (any header text works, e.g. `count,name,set,collector` or
   `count,name,set,number`). A non-integer count later, or a count < 1, fails with file
-  name and line.
+  name and line. The rule lives in one helper, `decklist_parser.IsHeaderRow`, shared by
+  `ParseReader` and `UpdateRow`.
 - Each face, the set and the collector are trimmed. An empty name, face, set or
   collector fails; so does a set or collector that `common.SanitizeToken` reduces to
   empty (e.g. `-`), because it would produce colliding file names.
@@ -47,6 +48,17 @@ Rules as implemented:
   (`common.IsDoubleFacedLayout`: `transform`, `modal_dfc`, ...), not by `//`. Split,
   adventure and flip cards have `//` but one physical face; a split row renders one
   PNG with both halves.
+
+Rewriting a row (web UI printing switch, `pkg/decklist_parser/update_row.go`):
+- `UpdateRow(data, dataRow, oldSet, oldCollector, newSet, newCollector)` replaces the
+  set and collector number of one data row (0-based, the header does not count). It
+  refuses when the row no longer holds `oldSet` / `oldCollector` (trimmed,
+  case-insensitive), so a file edited by hand is not corrupted. The file is parsed and
+  written back with `encoding/csv`: other rows keep their values, quoting and line
+  endings are normalized, a UTF-8 BOM is kept.
+- `RowIndexes(all, filtered)` maps the cards of a filtered list (cards filter) to
+  their data-row index in the full parse, matched by identity (works for identical
+  rows); cards not in `all` get -1.
 
 Naming (single source of truth `pkg/common/naming.go`):
 - Project name = `common.SanitizeProjectName(<csv file stem>)`; fallback `project`.
@@ -75,7 +87,10 @@ otherwise the single `.png` (any case) whose sanitized stem equals the sanitized
 name (`sol_ring.png`, `Urza’s Tower.png`); several matches are an error that fails the
 card; non-Latin names need the exact file. Without artwork `pkg/pipeline` falls back to
 Scryfall `art_crop` (per face for DFCs; for split cards the left/right half of the
-card's wide `art_crop`).
+card's wide `art_crop`). `artwork.FindAll` lists every file `Find` could pick (exact
+plus all sanitized matches); the web UI's "clear custom artwork" removes those, and
+its upload writes `<artworks>/<face name>.png` (face names from
+`pipeline.ArtworkFaceNames`).
 
 Edge cases to keep covered by tests: header row, BOM, blank lines, quoted names with
 commas, straight vs typographic apostrophes (`'` vs `’`), non-ASCII names

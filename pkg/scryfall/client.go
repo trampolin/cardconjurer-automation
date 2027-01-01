@@ -181,12 +181,13 @@ func New(cfg Config, logger *zap.SugaredLogger) (*Client, error) {
 type endpointClass int
 
 const (
-	classCollection endpointClass = iota // 2/s
-	classGeneral                         // 10/s
+	// classSearch is the 2/s class: /cards/collection, /cards/search, named, random.
+	classSearch  endpointClass = iota
+	classGeneral               // 10/s
 )
 
 func (c *Client) limiter(class endpointClass) *rate.Limiter {
-	if class == classCollection {
+	if class == classSearch {
 		return c.collLim
 	}
 	return c.apiLim

@@ -74,6 +74,12 @@ code goes under `features/`. File naming follows the Angular 20 style already in
 - Rendered card previews: rendered PNGs are 1644 x 2244 with black bleed; show them
   scaled down (`loading="lazy"`, fixed aspect ratio 2.74 / 3.74), optionally cropped
   to the card without bleed. Use the URLs from the contract; never build paths.
+  Clicking a job-page tile opens `CardDialog` (`features/job/card-dialog`), a
+  `MatDialog` that reads the page's job signal and reports edit responses through
+  `jobChange`; see `docs/api.md` "Card modal (job page)".
+- Calls that trigger Scryfall searches on the server (card printings) are cancelled
+  when superseded (unsubscribe, not just ignore the result) and debounced about
+  150 ms on navigation, so stepping through cards does not queue searches.
 - Errors: map the contract's error shape to a user-facing message once, in the
   service or an interceptor.
 
@@ -86,6 +92,8 @@ code goes under `features/`. File naming follows the Angular 20 style already in
 - HTTP: `HttpTestingController`, assert method, URL and body against `docs/api.md`,
   `httpMock.verify()` in `afterEach`.
 - SSE: wrap `EventSource` creation in an injectable factory so tests can provide a fake.
+- Dialogs: content lives in the CDK overlay; call `TestBed.inject(ApplicationRef).tick()`
+  to update it, and close open dialogs with `MatDialog.closeAll()` after each spec.
 - Prefer querying the DOM by role, text or `data-testid` over CSS internals of
   Material components; use Material component harnesses (`@angular/cdk/testing`)
   for Material interactions.

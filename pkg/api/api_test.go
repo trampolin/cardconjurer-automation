@@ -58,6 +58,8 @@ func (f fakeSource) Lookup(_ context.Context, ids []scryfall.Identifier) (scryfa
 	return res, nil
 }
 
+func (fakeSource) Printings(context.Context, string) ([]scryfall.Card, error) { return nil, nil }
+
 func (fakeSource) ArtCrop(context.Context, scryfall.Card) (image.Image, string, error) {
 	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
 	img.Set(0, 0, color.White)
@@ -119,15 +121,20 @@ type envOpts struct {
 	missing  map[string]bool
 	frontend string
 	ping     time.Duration
+	source   scryfall.Source // nil: fakeSource{missing}
 }
 
 func newEnv(t *testing.T, o envOpts) *env {
 	t.Helper()
 	e := &env{t: t, dir: t.TempDir(), rf: newFakeRender(o.gated)}
+	var src scryfall.Source = fakeSource{missing: o.missing}
+	if o.source != nil {
+		src = o.source
+	}
 	a, err := New(Config{
 		ProjectsDir:    e.dir,
 		FrontendDir:    o.frontend,
-		Scryfall:       fakeSource{missing: o.missing},
+		Scryfall:       src,
 		Render:         e.rf.Render,
 		DefaultWorkers: 3,
 		PingInterval:   o.ping,

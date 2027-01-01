@@ -12,9 +12,12 @@ in the same change.
 | Files of a web run | The UI asks for a project name. The server writes `<projects-dir>/<project>/<project>.csv` and uses `<project>/artworks/` and `<project>/cards/` exactly like the CLI does for a CSV in that folder; the XML order is `<project>/<project>.xml`. Re-using a name overwrites the CSV, so custom artworks can be dropped into `artworks/` and the run repeated. |
 | Form | Decklist as multiline text or CSV file upload; project name; checkboxes Skip existing, Dark text on white, Modern tap symbol; text fields Bottom text and Cards filter; number Workers; Cardback image upload. RUN button. |
 | While running | Live progress via Server-Sent Events: progress bar, per-card status, Stop button (graceful stop). |
-| Results page | Summary counts, Download XML, thumbnail grid of all available (rendered or skipped) cards; clicking a thumbnail opens the full-size PNG. |
+| Results page | Summary counts, Download XML, thumbnail grid of all available (rendered or skipped) cards; clicking a thumbnail opens the full-size PNG (since 2027-01-01: the card modal). |
 | Live grid (2026-12-31, replaces the separate progress list and results grid) | The card grid shows every card from the moment the job page opens and fills in as SSE `card` events arrive. Pending cards: card-shaped grey placeholder tile with name, set and collector number plus a spinner (no queued/rendering distinction; the API has none). Rendered and skipped cards: the thumbnail with a small checkmark badge in the bottom right corner. Failed cards: the placeholder tile with the error message on it and an error badge in the bottom right corner. Not processed cards: dimmed placeholder without a spinner and a small "not processed" badge. The per-card text status list is removed. |
-| Double-faced cards (2026-12-31) | Tiles of cards with a back (`backThumbnailUrl` set) show the front thumbnail plus a small flip icon button in the top right corner; the button toggles the tile between front and back thumbnail (per tile, not persisted). Clicking the image opens the full-size PNG of the face currently shown in a new tab. Cards without a back look as before. |
+| Double-faced cards (2026-12-31) | Tiles of cards with a back (`backThumbnailUrl` set) show the front thumbnail plus a small flip icon button in the top right corner; the button toggles the tile between front and back thumbnail (per tile, not persisted). Cards without a back look as before. (Clicking the image opened the full-size PNG in a new tab until 2027-01-01; it now opens the card modal.) |
+| Card modal (2027-01-01) | Clicking a tile with an image opens a modal dialog with the full-size rendered card; double-faced cards show front and back side by side. Previous / Next buttons and the Left / Right arrow keys move through the cards that have an image, in decklist order (no wrap-around). The modal has: a versions grid with one tile per distinct artwork of the card on Scryfall (paper printings only, the full Scryfall card image per tile with set, collector number, year and artist), and per face an upload of custom artwork and a Clear button. |
+| Choosing a version (2027-01-01) | Switches the printing: the row's set and collector number become the chosen printing, so art, artist and flavor text come from it. The card is re-rendered, the row in `<project>.csv` is updated, the PNG gets its new file name (the old one is removed) and the XML order is rewritten, so a later run keeps the choice. |
+| Custom artwork in the modal (2027-01-01) | Per face: upload a PNG or JPEG (saved as `artworks/<face name>.png`, the file the pipeline looks for) or clear the existing custom artwork; both re-render the card. Custom artwork keeps winning over Scryfall art, so choosing a version on a card with custom artwork changes printing data (artist, flavor) but not the art; the modal says so (orchestrator assumption, not asked). |
 
 ## Server
 
@@ -47,7 +50,10 @@ go run . serve [--addr 127.0.0.1:8080] [--projects-dir projects]
   camelCase. Timestamps are RFC 3339 strings in UTC. Optional values are `null`,
   never omitted.
 - All URLs in responses are absolute paths starting with `/api/`. The frontend uses
-  them as given and never builds file paths itself.
+  them as given and never builds file paths itself. URLs may carry a query string
+  (e.g. `?v=2` on card images after an edit, to defeat the browser cache). The only
+  exception to `/api/` are the Scryfall image URLs in `Printing`
+  (`https://cards.scryfall.io/...`), which the browser loads directly.
 
 ### Error shape
 
@@ -65,10 +71,16 @@ body:
 | `invalid_decklist` | 400 | CSV does not parse (message carries the line number), or it has no card rows |
 | `invalid_option` | 400 | `workers` not an integer in 1..64, a boolean field not `true`/`false`, cards filter matches no card |
 | `invalid_cardback` | 400 | Cardback is not a PNG or JPEG (sniffed from the content, not the file name) |
-| `payload_too_large` | 413 | Request body above 25 MiB, decklist above 1 MiB, or cardback above 20 MiB |
-| `not_found` | 404 | Unknown job id, card index, or a resource that does not exist (yet) |
-| `job_running` | 409 | `POST /api/jobs` while another job is running or stopping; `jobId` is that job's id |
+| `invalid_artwork` | 400 | Uploaded artwork is missing, or not a PNG or JPEG (sniffed), cannot be decoded, is above 100 megapixels, or the face name cannot be a file name (`/`, `\`, NUL, `.`, `..`, longer than 251 bytes) |
+| `invalid_printing` | 400 | Body of `PUT .../printing` malformed, printing unknown to Scryfall, or a printing of a different card (other `oracle_id`) |
+| `payload_too_large` | 413 | Request body above 25 MiB, decklist above 1 MiB, cardback or artwork above 20 MiB |
+| `not_found` | 404 | Unknown job id, card index, face index, or a resource that does not exist (yet) |
+| `job_running` | 409 | `POST /api/jobs` while another job is running or stopping, or a card edit while any job is running or stopping; `jobId` is that job's id |
 | `job_not_running` | 409 | `POST /api/jobs/{id}/stop` on a finished job |
+| `busy` | 409 | Another card edit is in progress (card edits and `POST /api/jobs` wait for nothing, they fail fast) |
+| `job_outdated` | 409 | Card edit on a job that is not the newest job of its project in this server process (a later run rewrote the CSV) |
+| `render_failed` | 500 | A card edit could not render the card; message is the render error. Nothing was changed except a saved or cleared artwork file |
+| `scryfall_unavailable` | 502 | A Scryfall request failed (network, 429 after retries, 5xx): the search of `GET .../printings`, or the lookup of the current or new printing in `GET .../artwork`, the artwork edits and `PUT .../printing`; also when the cached printing has no `oracle_id` (old cache entry served stale) |
 | `internal` | 500 | Anything else (e.g. cannot create the project folder); message is safe to show |
 
 `jobId` is `null` except for `job_running`.
@@ -184,6 +196,94 @@ A double-faced card (`transform` / `modal_dfc`), rendered:
   or `skipped` and the card has a back face image (a double-faced card), else `null`.
   `backName` is the back face name (from Scryfall, also when the decklist row names
   only the front).
+- After a card edit (see "Card edits") `set` / `collectorNumber` show the current
+  printing and the four image URLs carry a new `?v=<n>` query.
+
+### CardArtwork
+
+The faces of a card that can have custom artwork, and their current state:
+
+```json
+{
+  "faces": [
+    { "face": 0, "name": "Delver of Secrets", "customArtwork": "Delver of Secrets.png" },
+    { "face": 1, "name": "Insectile Aberration", "customArtwork": null }
+  ]
+}
+```
+
+- One entry per artwork the pipeline looks up for this card, in the order it does:
+  single-faced cards (incl. sagas, planeswalkers) have one face named like the
+  decklist front name; double-faced cards have front and back (Scryfall face names);
+  split cards have their two halves (Scryfall half names, e.g. `Fire`, `Ice`).
+- `face`: index used in the artwork URLs below.
+- `customArtwork`: file name (no directory) of the custom artwork in
+  `<project>/artworks/` that the pipeline would use for this face (`artwork.Find`:
+  exact `<name>.png` first, else the single sanitized match), or `null` when the
+  face uses Scryfall art.
+
+### Printing
+
+One printing per distinct artwork, as listed by `GET .../printings`:
+
+```json
+{
+  "set": "m10",
+  "setName": "Magic 2010",
+  "collectorNumber": "146",
+  "releasedAt": "2009-07-17",
+  "artist": "Rob Alexander",
+  "imageUrl": "https://cards.scryfall.io/normal/front/....jpg",
+  "backImageUrl": null,
+  "current": false
+}
+```
+
+- `releasedAt`: `YYYY-MM-DD` as Scryfall gives it.
+- `artist`: the front face's artist (Scryfall `artist`, or `card_faces[0].artist`).
+- `imageUrl`: Scryfall's `normal` image of the front (top-level `image_uris.normal`,
+  or `card_faces[0].image_uris.normal` for double-faced cards). `backImageUrl`: the
+  back face's `normal` image for double-faced cards, else `null`. Both are Scryfall
+  CDN URLs, not `/api/` paths.
+- `current`: true for the printing(s) whose front illustration (`illustration_id`)
+  equals that of the card's current printing.
+
+## Card edits
+
+Changing a card after its job finished: choosing another printing, uploading or
+clearing custom artwork. Each edit re-renders that one card synchronously (like a
+one-card run with the job's options: dark text, modern tap, bottom text; never
+skipped), then responds with the updated `Job`.
+
+Preconditions, checked in this order before anything is changed:
+
+1. Job and card exist, the card's `status` is `rendered` or `skipped` (else 404
+   `not_found`); for artwork endpoints also the face index (404).
+2. No job is `running` or `stopping` (409 `job_running` with that job's id; this
+   includes the job itself).
+3. The job is the newest job of its project in this server process (409
+   `job_outdated`).
+4. No other card edit is in progress (409 `busy`). While an edit runs,
+   `POST /api/jobs` also returns 409 `busy`.
+
+For `PUT .../artwork/{face}` the upload is read and checked right after step 1, so a
+bad upload (400 `invalid_artwork`, 413) wins over the 409s and a slow upload does not
+hold the edit slot; an upload that then fails a 409 is discarded. The other edits
+read their body after step 4.
+
+After a successful edit:
+
+- The card's `status` is `rendered`, `error` is `null`, its image URLs get a new
+  `?v=<n>`; cached thumbnails of the card are dropped. `summary` is recounted.
+- The XML order `<project>/<project>.xml` is rewritten from all available cards of
+  the job (the job's cardback as before); `xml` reports the result (`written`, `url`,
+  `error`). An XML error does not fail the edit (200 with `xml.error` set).
+- No SSE events are sent (the stream of a finished job is closed); the response is
+  the new state.
+
+If the render fails, the response is 500 `render_failed`, the card's files, the CSV,
+the XML and the `Job` stay unchanged (an uploaded artwork stays saved, a cleared one
+stays removed).
 
 ## Endpoints
 
@@ -293,12 +393,101 @@ The MPC Autofill XML written by this job (`application/xml`,
 `Content-Disposition: attachment; filename="<project>.xml"`). 404 `not_found` unless the
 job is `done` and `xml.written` is true.
 
+### `GET /api/jobs/{id}/cards/{index}/artwork`
+
+200 with `CardArtwork`. 404 `not_found` for an unknown job or index, or a card whose
+`status` is not `rendered`/`skipped`. Allowed while the job runs. Uses the card data
+from the (cached) Scryfall lookup for face names; no Scryfall search.
+
+### `PUT /api/jobs/{id}/cards/{index}/artwork/{face}`
+
+Uploads custom artwork for one face. `Content-Type: multipart/form-data` with one file
+field `artwork` (PNG or JPEG, sniffed, at most 20 MiB). The image is saved as
+`<project>/artworks/<face name>.png` (JPEG is converted to PNG; an existing file of
+that name is replaced atomically). The face name is `CardArtwork.faces[face].name`
+as is (not sanitized), so the exact-name rule of `artwork.Find` picks it. Then the
+card is re-rendered (see "Card edits"). 200 with the `Job`. Errors: 400
+`invalid_artwork`, 413 `payload_too_large`, 404, 409, 500.
+
+### `DELETE /api/jobs/{id}/cards/{index}/artwork/{face}`
+
+Clears the custom artwork of one face: removes every file in `<project>/artworks/`
+that `artwork.Find` could pick for the face name (the exact `<name>.png` and all
+sanitized matches), then re-renders the card with Scryfall art. 200 with the `Job`.
+404 `not_found` also when the face has no custom artwork.
+
+### `GET /api/jobs/{id}/cards/{index}/printings`
+
+Lists the paper printings of the card with distinct artwork:
+`{ "printings": [ Printing, ... ] }`, newest first. 404 as for `.../artwork`.
+Allowed while the job runs.
+
+Server side: Scryfall `/cards/search` with
+`q=oracleid:<oracle_id> game:paper`, `unique=art`, `order=released`, `dir=desc`,
+following `next_page` up to 10 pages (1750 printings; the rest is cut off and
+logged). The `oracle_id` comes from the card's current printing (top-level, or
+`card_faces[0].oracle_id` if Scryfall has none at the top level). Uses the
+search-class rate limit (2/s) and the on-disk cache like card JSON (7 days); a
+Scryfall 404 (no results) gives an empty list. 502 `scryfall_unavailable` when
+Scryfall fails.
+
+### `PUT /api/jobs/{id}/cards/{index}/printing`
+
+Switches the card to another printing. JSON body:
+
+```json
+{ "set": "m10", "collectorNumber": "146" }
+```
+
+The printing is looked up (same cached batch lookup as a run); it must exist and
+have the same `oracle_id` as the current printing (else 400 `invalid_printing`).
+Choosing the current printing re-renders it (no error). Then, in this order:
+
+1. Render the card from the new printing into memory (custom artwork still wins,
+   as in a run). On failure: 500 `render_failed`, nothing changed.
+2. Write the new PNG(s) under the new file names (`common.CardFileName` /
+   `CardFileNameBackFace` with the new set and collector number).
+3. Update the row in `<project>/<project>.csv` that produced this card: its set and
+   collector number columns get the new values. The file is parsed and written back
+   with `encoding/csv` (header and all other rows keep their values; quoting may be
+   normalized), atomically.
+4. Remove the old PNG(s) if their path changed and no other card of the job still
+   refers to them.
+5. Rewrite the XML order (see "Card edits").
+
+200 with the `Job` (`cards[index].set` / `collectorNumber` updated).
+
 ## Frontend routes
 
 | Route | Page |
 |---|---|
 | `/` | Form (new run). On 202, navigate to `/jobs/{id}`. On `job_running`, show the message with a link to `/jobs/{jobId}` |
-| `/jobs/:id` | Always: the live card grid with one tile per `Job.cards` entry in decklist order (see "Live grid" above); tiles with an `imageUrl` open it in a new tab on click; tiles with a `backThumbnailUrl` have a flip button (see "Double-faced cards" above). While `running`/`stopping`: progress bar (`total - pending` of `total`) and Stop button above the grid. When `done`: summary counts, Download XML button (if `xml.url`), XML error if any, link back to `/` for a new run, above the grid |
+| `/jobs/:id` | Always: the live card grid with one tile per `Job.cards` entry in decklist order (see "Live grid" above); tiles with an `imageUrl` open the card modal on click (see "Card modal" below); tiles with a `backThumbnailUrl` have a flip button (see "Double-faced cards" above). While `running`/`stopping`: progress bar (`total - pending` of `total`) and Stop button above the grid. When `done`: summary counts, Download XML button (if `xml.url`), XML error if any, link back to `/` for a new run, above the grid |
+
+### Card modal (job page)
+
+- Angular Material dialog, opened from a tile with an `imageUrl`. Shows the card's
+  name, set and collector number, and the full-size image (`imageUrl`); with a
+  `backImageUrl` front and back side by side. A link opens the full-size PNG in a new
+  tab.
+- Previous / Next buttons and ArrowLeft / ArrowRight keys step through the cards
+  that have an `imageUrl`, in decklist order; disabled at the ends (no wrap). Escape
+  closes. The modal follows live updates of the job (SSE while running, edit
+  responses afterwards).
+- Custom artwork section (from `GET .../artwork`): per face its name and either the
+  custom file name or "Scryfall art"; an Upload button (file picker, PNG/JPEG) and,
+  with custom artwork, a Clear button.
+- Versions section (from `GET .../printings`, loaded when the modal shows the card):
+  grid of tiles with the Scryfall `imageUrl` (lazy loaded) and a caption
+  `SET #number · year · artist`; the `current` tiles are highlighted. Clicking a tile
+  calls `PUT .../printing`. If any face has custom artwork, a hint says the custom
+  artwork stays on the card. Loading spinner while the list loads; an error message
+  with a Retry button when it fails; "No other versions" for a one-element list.
+- Edits (upload, clear, choosing a version) are disabled while the job is not `done`
+  (hint: "available when the job is finished"), and while an edit is in flight
+  (spinner). The response `Job` replaces the page's job; the artwork and printings
+  lists are reloaded for the card. Edit errors (409 `job_outdated`, `busy`,
+  `render_failed`, ...) are shown in the modal.
 
 Routes are lazy-loaded. Reloading `/jobs/:id` works while the server process lives
 (the SSE `snapshot` restores the page); an unknown id shows a "job not found" message.

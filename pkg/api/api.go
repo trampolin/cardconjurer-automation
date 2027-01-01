@@ -34,6 +34,7 @@ const (
 	maxBodyBytes     = 25 << 20
 	maxDecklistBytes = 1 << 20
 	maxCardbackBytes = 20 << 20
+	maxArtworkBytes  = 20 << 20
 	maxFieldBytes    = 64 << 10
 
 	defaultPingInterval = 15 * time.Second
@@ -74,6 +75,8 @@ type Api struct {
 	jobs    map[string]*job
 	running *job // the job that is not done yet, if any
 	closing bool
+	editing bool            // a card edit is in progress
+	latest  map[string]*job // newest job per project
 
 	thumbs *thumbCache
 }
@@ -114,6 +117,7 @@ func New(cfg Config, logger *zap.SugaredLogger) (*Api, error) {
 		baseCtx: ctx,
 		cancel:  cancel,
 		jobs:    make(map[string]*job),
+		latest:  make(map[string]*job),
 		thumbs:  newThumbCache(maxThumbnails, max(2, runtime.NumCPU())),
 	}, nil
 }
@@ -161,6 +165,11 @@ func (a *Api) Handler() http.Handler {
 	r.Get("/api/jobs/{id}/cards/{index}/back/image", a.handleCardBackImage)
 	r.Get("/api/jobs/{id}/cards/{index}/back/thumbnail", a.handleCardBackThumbnail)
 	r.Get("/api/jobs/{id}/order.xml", a.handleOrderXML)
+	r.Get("/api/jobs/{id}/cards/{index}/artwork", a.handleGetArtwork)
+	r.Put("/api/jobs/{id}/cards/{index}/artwork/{face}", a.handlePutArtwork)
+	r.Delete("/api/jobs/{id}/cards/{index}/artwork/{face}", a.handleDeleteArtwork)
+	r.Get("/api/jobs/{id}/cards/{index}/printings", a.handleGetPrintings)
+	r.Put("/api/jobs/{id}/cards/{index}/printing", a.handlePutPrinting)
 	r.NotFound(func(w http.ResponseWriter, req *http.Request) {
 		if isAPIPath(req.URL.Path) {
 			writeError(w, http.StatusNotFound, codeNotFound, "unknown API route", nil)
@@ -188,10 +197,16 @@ const (
 	codeInvalidDecklist = "invalid_decklist"
 	codeInvalidOption   = "invalid_option"
 	codeInvalidCardback = "invalid_cardback"
+	codeInvalidArtwork  = "invalid_artwork"
+	codeInvalidPrinting = "invalid_printing"
 	codePayloadTooLarge = "payload_too_large"
 	codeNotFound        = "not_found"
 	codeJobRunning      = "job_running"
 	codeJobNotRunning   = "job_not_running"
+	codeBusy            = "busy"
+	codeJobOutdated     = "job_outdated"
+	codeRenderFailed    = "render_failed"
+	codeScryfallDown    = "scryfall_unavailable"
 	codeInternal        = "internal"
 )
 

@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
+import { CardDialog, CardDialogData } from './card-dialog/card-dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -19,6 +21,7 @@ export class JobPage {
   private readonly api = inject(ApiService);
   private readonly events = inject(JobEventsService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly dialog = inject(MatDialog);
 
   protected readonly jobId = inject(ActivatedRoute).snapshot.paramMap.get('id') ?? '';
   protected readonly job = signal<Job | null>(null);
@@ -54,6 +57,17 @@ export class JobPage {
   }
 
   private readonly flipped = signal<ReadonlySet<number>>(new Set());
+
+  protected openCard(c: CardResult): void {
+    if (!c.imageUrl) return;
+    this.dialog.open<CardDialog, CardDialogData>(CardDialog, {
+      data: { job: this.job, index: c.index, jobChange: (j) => this.job.set(j) },
+      width: '90vw',
+      maxWidth: '95vw',
+      height: '90vh',
+      autoFocus: 'dialog',
+    });
+  }
 
   protected showsBack(c: CardResult): boolean {
     return this.flipped().has(c.index) && !!c.backThumbnailUrl && !!c.backImageUrl;

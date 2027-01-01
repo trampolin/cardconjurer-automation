@@ -95,6 +95,10 @@ Verified on 2026-12-01 against the `mpc-autofill` reference repository
   18, 36, 55, 72, 90, 108, 126, 144, 162, 180, 198, 216, 234, 396, 504, 612: the
   smallest that holds the quantity; above 612 the bracket stays 612, the real quantity
   is kept and a warning is logged.
+- Web UI card edits (`pkg/api/edit.go`, `docs/api.md` "Card edits"): after a printing
+  switch or an artwork change, `pkg/api` rewrites `<project>.xml` by calling `mpc.Run`
+  with all available cards of the job (their current set and collector number, so a
+  switched printing gets its new file name) and the job's cardback.
 
 ## With the native renderer
 

@@ -32,6 +32,7 @@ type jobRequest struct {
 	project      string // sanitized
 	decklistData []byte
 	cards        []common.CardInfo // after the filter
+	rows         []int             // data row in the CSV of each card of cards
 	opts         optionsJSON
 	cardback     []byte // nil: none uploaded
 	cardbackExt  string // ".png" or ".jpg" when uploaded
@@ -227,6 +228,7 @@ func (a *Api) parseRequest(w http.ResponseWriter, r *http.Request) (*jobRequest,
 			return nil, newError(http.StatusBadRequest, codeInvalidOption, "cards filter matches no card of the decklist")
 		}
 	}
+	req.rows = decklist_parser.RowIndexes(all, req.cards)
 
 	if f.cardback != nil {
 		if req.cardbackExt, e = sniffCardback(f.cardback); e != nil {
@@ -275,6 +277,9 @@ func (a *Api) busyErrorLocked() *apiError {
 	if a.closing {
 		return newError(http.StatusInternalServerError, codeInternal, "the server is shutting down")
 	}
+	if a.editing {
+		return newError(http.StatusConflict, codeBusy, "a card edit is in progress")
+	}
 	if a.running != nil && a.running.isActive() {
 		id := a.running.id
 		e := newError(http.StatusConflict, codeJobRunning, "another job is running")
@@ -322,19 +327,20 @@ func (a *Api) startJob(req *jobRequest) (*job, *apiError) {
 
 	id := a.cfg.NewID()
 	j := newJob(id, req.project, a.cfg.Now(), a.cfg.Now, opts, dir, cardsDir, req.cards)
+	plCfg := pipeline.Config{
+		Workers:       opts.Workers,
+		ArtworkFolder: artDir,
+		OutputFolder:  cardsDir,
+		ProjectName:   req.project,
+		SkipExisting:  opts.SkipExisting,
+		RenderOptions: req.renderOpts,
+		BottomLine:    req.bottomLine,
+		NoBottomLine:  req.noBottomLine,
+		Scryfall:      a.cfg.Scryfall,
+		Render:        a.cfg.Render,
+	}
 	rn, err := runner.New(runner.Config{
-		Pipeline: pipeline.Config{
-			Workers:       opts.Workers,
-			ArtworkFolder: artDir,
-			OutputFolder:  cardsDir,
-			ProjectName:   req.project,
-			SkipExisting:  opts.SkipExisting,
-			RenderOptions: req.renderOpts,
-			BottomLine:    req.bottomLine,
-			NoBottomLine:  req.noBottomLine,
-			Scryfall:      a.cfg.Scryfall,
-			Render:        a.cfg.Render,
-		},
+		Pipeline:    plCfg,
 		ProjectPath: dir,
 		CardBack:    cardbackPath,
 		OnResult:    j.onResult,
@@ -343,7 +349,12 @@ func (a *Api) startJob(req *jobRequest) (*job, *apiError) {
 		return nil, internalError(a, "could not create the render pipeline", err)
 	}
 	j.rn = rn
+	j.plCfg = plCfg
+	j.csvPath = filepath.Join(dir, req.project+".csv")
+	j.csvRows = req.rows
+	j.cardbackPath = cardbackPath
 	a.jobs[id] = j
+	a.latest[req.project] = j
 	a.running = j
 	a.logger.Infow("Job started", "job", id, "project", req.project, "cards", len(req.cards), "workers", opts.Workers)
 

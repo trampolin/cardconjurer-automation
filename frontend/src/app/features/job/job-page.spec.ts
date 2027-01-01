@@ -1,7 +1,9 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ApplicationRef } from '@angular/core';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { MatDialog } from '@angular/material/dialog';
 import { EVENT_SOURCE_FACTORY } from '../../core/job-events.service';
 import { FakeEventSource, makeCard, makeJob } from '../../core/api/testing';
 import { JobPage } from './job-page';
@@ -131,9 +133,7 @@ describe('JobPage', () => {
     expect(badge(2)).toBe('Skipped (already rendered)');
     expect(badge(3)).toBe('Not processed');
 
-    const link = tiles[0].querySelector('a')!;
-    expect(link.getAttribute('href')).toBe('/api/jobs/j1/cards/0/image');
-    expect(link.getAttribute('target')).toBe('_blank');
+    const link = tiles[0].querySelector('button.tile')!;
     const img = link.querySelector('img')!;
     expect(img.getAttribute('src')).toBe('/api/jobs/j1/cards/0/thumbnail');
     expect(img.getAttribute('loading')).toBe('lazy');
@@ -288,8 +288,8 @@ describe('JobPage', () => {
         ],
       }));
       expect(q('badge')?.getAttribute('aria-label')).toBe('Skipped (already rendered)');
-      expect(el.querySelector('a.tile')?.getAttribute('aria-label')).toBe('Sol Ring, opens full image in a new tab');
-      expect(el.querySelector('a.tile img')?.getAttribute('alt')).toBe('');
+      expect(el.querySelector('button.tile')?.getAttribute('aria-label')).toBe('Sol Ring, open card details');
+      expect(el.querySelector('button.tile img')?.getAttribute('alt')).toBe('');
     });
 
     it('keeps every tile the same size and the error text scrollable and focusable', () => {
@@ -371,14 +371,13 @@ describe('JobPage', () => {
       http.expectOne('/api/jobs/j1').flush(makeJob({ cards, total: cards.length }));
       fixture.detectChanges();
     };
-    const link = () => q('tile-link') as HTMLAnchorElement;
+    const link = () => q('tile-link') as HTMLButtonElement;
     const img = () => el.querySelector('img') as HTMLImageElement;
     const flip = () => q('flip') as HTMLButtonElement | null;
 
-    it('toggles between front and back and links to the shown face', () => {
+    it('toggles between front and back and labels the shown face', () => {
       load([dfc()]);
       expect(img().getAttribute('src')).toBe('/t/0');
-      expect(link().getAttribute('href')).toBe('/i/0');
       expect(flip()!.getAttribute('aria-label')).toBe('Show back face');
       expect(flip()!.title).toBe('Show back face');
       expect(flip()!.hasAttribute('aria-pressed')).toBeFalse();
@@ -388,8 +387,6 @@ describe('JobPage', () => {
       fixture.detectChanges();
       expect(img().getAttribute('src')).toBe('/b/t/0');
       expect(img().alt).toBe('Insectile Aberration');
-      expect(link().getAttribute('href')).toBe('/b/i/0');
-      expect(link().getAttribute('target')).toBe('_blank');
       expect(link().getAttribute('aria-label')).toContain('Insectile Aberration');
       expect(flip()!.getAttribute('aria-label')).toBe('Show front face');
       expect(flip()!.title).toBe('Show front face');
@@ -399,7 +396,6 @@ describe('JobPage', () => {
       flip()!.click();
       fixture.detectChanges();
       expect(img().getAttribute('src')).toBe('/t/0');
-      expect(link().getAttribute('href')).toBe('/i/0');
     });
 
     it('keeps flip state per tile and the button is not inside the link', () => {
@@ -416,7 +412,7 @@ describe('JobPage', () => {
     it('shows no flip button without a back', () => {
       load([makeCard({ index: 0, status: 'rendered', imageUrl: '/i/0', thumbnailUrl: '/t/0' })]);
       expect(flip()).toBeNull();
-      expect(link().getAttribute('href')).toBe('/i/0');
+      expect(link()).not.toBeNull();
     });
 
     it('adds the flip button when a card event delivers back URLs', () => {
@@ -432,7 +428,49 @@ describe('JobPage', () => {
       expect(flip()).not.toBeNull();
       flip()!.click();
       fixture.detectChanges();
-      expect(link().getAttribute('href')).toBe('/b/i/0');
+      expect(img().getAttribute('src')).toBe('/b/t/0');
+    });
+  });
+
+  describe('card modal', () => {
+    const rendered = (i: number) =>
+      makeCard({ index: i, name: `C${i}`, status: 'rendered', imageUrl: `/i/${i}`, thumbnailUrl: `/t/${i}` });
+
+    it('opens the modal from a tile with an image, not from tiles without', () => {
+      http.expectOne('/api/jobs/j1').flush(
+        makeJob({ state: 'done', cards: [makeCard({ index: 0, status: 'failed', error: 'x' }), rendered(1)], total: 2 }),
+      );
+      fixture.detectChanges();
+      expect(el.querySelectorAll('[data-testid="tile-link"]').length).toBe(1);
+      (q('tile-link') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      http.expectOne('/api/jobs/j1/cards/1/artwork').flush({ faces: [] });
+      http.expectOne('/api/jobs/j1/cards/1/printings').flush({ printings: [] });
+      const dlg = document.querySelector('app-card-dialog')!;
+      expect(dlg).not.toBeNull();
+      expect(dlg.querySelector('[data-testid="front-image"]')?.getAttribute('src')).toBe('/i/1');
+      TestBed.inject(MatDialog).closeAll();
+    });
+
+    it('replaces the page job with the edit response', () => {
+      http.expectOne('/api/jobs/j1').flush(makeJob({ state: 'done', cards: [rendered(0)], total: 1 }));
+      fixture.detectChanges();
+      (q('tile-link') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      http.expectOne('/api/jobs/j1/cards/0/artwork').flush({ faces: [] });
+      http.expectOne('/api/jobs/j1/cards/0/printings').flush({
+        printings: [{ set: 'm10', setName: 'M', collectorNumber: '1', releasedAt: '2009-07-17', artist: 'A', imageUrl: 'https://x/y.jpg', backImageUrl: null, current: false }],
+      });
+      TestBed.inject(ApplicationRef).tick();
+      const versions = document.querySelectorAll<HTMLButtonElement>('[data-testid="version"]');
+      versions[versions.length - 1].click();
+      const req = http.expectOne('/api/jobs/j1/cards/0/printing');
+      req.flush(makeJob({ state: 'done', cards: [{ ...rendered(0), set: 'm10', collectorNumber: '1', thumbnailUrl: '/t/0?v=2' }], total: 1 }));
+      http.expectOne('/api/jobs/j1/cards/0/artwork').flush({ faces: [] });
+      http.expectOne('/api/jobs/j1/cards/0/printings').flush({ printings: [] });
+      fixture.detectChanges();
+      expect(el.querySelector('[data-testid="card-tile"] img')?.getAttribute('src')).toBe('/t/0?v=2');
+      TestBed.inject(MatDialog).closeAll();
     });
   });
 

@@ -387,38 +387,9 @@ func (p *Pipeline) process(ctx context.Context, logger *zap.SugaredLogger, j job
 		return out, nil
 	}
 
-	faces, err := scryfall.ToRenderFaces(j.data)
+	imgs, err := p.renderFaces(ctx, logger, j)
 	if err != nil {
-		return outcome{}, fmt.Errorf("card %q: %w", j.card.GetFullName(), err)
-	}
-
-	// Render every face in memory first; files are written only when all faces
-	// rendered.
-	imgs := make([]*image.RGBA, len(faces))
-	for i := range faces {
-		faces[i].BottomLine = p.config.BottomLine
-		opts := p.renderOpts
-		var art image.Image
-		if faces[i].Halves != nil {
-			var arts [2]image.Image
-			arts, err = p.loadSplitArt(ctx, logger, j, faces[i].Halves)
-			if err != nil {
-				return outcome{}, fmt.Errorf("card %q: %w", j.card.GetFullName(), err)
-			}
-			opts = append(slices.Clone(opts), render.WithSplitArt(arts[0], arts[1]))
-		} else {
-			art, err = p.loadArt(ctx, logger, j, i, faces[i].Name, faces[i].TypeLine)
-			if err != nil {
-				return outcome{}, fmt.Errorf("card %q: %w", j.card.GetFullName(), err)
-			}
-		}
-		if err := ctx.Err(); err != nil {
-			return outcome{}, fmt.Errorf("card %q: %w", j.card.GetFullName(), err)
-		}
-		imgs[i], err = p.render(faces[i], art, opts...)
-		if err != nil {
-			return outcome{}, fmt.Errorf("card %q: render %q: %w", j.card.GetFullName(), faces[i].Name, err)
-		}
+		return outcome{}, err
 	}
 
 	// The back goes first: an existing front then implies the back was written.
@@ -439,6 +410,108 @@ func (p *Pipeline) process(ctx context.Context, logger *zap.SugaredLogger, j job
 	}
 	logger.Infow("Card rendered", "file", front, "back", back)
 	return outcome{Status: report.StatusRendered, HasBack: len(imgs) == 2, BackName: backName}, nil
+}
+
+// renderFaces renders every face of the card in memory (front first, then the
+// back of a double-faced card). Nothing is written.
+func (p *Pipeline) renderFaces(ctx context.Context, logger *zap.SugaredLogger, j job) ([]*image.RGBA, error) {
+	faces, err := scryfall.ToRenderFaces(j.data)
+	if err != nil {
+		return nil, fmt.Errorf("card %q: %w", j.card.GetFullName(), err)
+	}
+
+	imgs := make([]*image.RGBA, len(faces))
+	for i := range faces {
+		faces[i].BottomLine = p.config.BottomLine
+		opts := p.renderOpts
+		var art image.Image
+		if faces[i].Halves != nil {
+			var arts [2]image.Image
+			arts, err = p.loadSplitArt(ctx, logger, j, faces[i].Halves)
+			if err != nil {
+				return nil, fmt.Errorf("card %q: %w", j.card.GetFullName(), err)
+			}
+			opts = append(slices.Clone(opts), render.WithSplitArt(arts[0], arts[1]))
+		} else {
+			art, err = p.loadArt(ctx, logger, j, i, faces[i].Name, faces[i].TypeLine)
+			if err != nil {
+				return nil, fmt.Errorf("card %q: %w", j.card.GetFullName(), err)
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("card %q: %w", j.card.GetFullName(), err)
+		}
+		imgs[i], err = p.render(faces[i], art, opts...)
+		if err != nil {
+			return nil, fmt.Errorf("card %q: render %q: %w", j.card.GetFullName(), faces[i].Name, err)
+		}
+	}
+	return imgs, nil
+}
+
+// Rendered is a card rendered in memory by RenderCard.
+type Rendered struct {
+	Front *image.RGBA
+	// Back is the back face of a double-faced card, else nil.
+	Back *image.RGBA
+	// BackName is the Scryfall back face name when Back is set.
+	BackName string
+}
+
+// RenderCard renders one card from Scryfall data into memory with the pipeline's
+// options and artwork folder (custom artwork first, as in a run). It never skips and
+// writes nothing; WriteCard stores the result. It is safe to use without Run.
+func (p *Pipeline) RenderCard(ctx context.Context, card common.CardInfo, data scryfall.Card) (*Rendered, error) {
+	logger := p.logger.With("card", card.GetFullName())
+	imgs, err := p.renderFaces(ctx, logger, job{card: card, data: data})
+	if err != nil {
+		return nil, err
+	}
+	r := &Rendered{Front: imgs[0]}
+	if len(imgs) == 2 {
+		r.Back = imgs[1]
+		r.BackName = backFaceName(data, card)
+		if r.BackName == "" {
+			return nil, fmt.Errorf("card %q: no back face name", card.GetFullName())
+		}
+	}
+	return r, nil
+}
+
+// WriteCard writes a rendered card below the output folder under the file names of
+// card (back first, then the front), each atomically.
+func (p *Pipeline) WriteCard(card common.CardInfo, r *Rendered) error {
+	if r.Back != nil {
+		if err := writePNGAtomic(p.backPath(card, r.BackName), r.Back, png.Encode); err != nil {
+			return fmt.Errorf("card %q: back: %w", card.GetFullName(), err)
+		}
+	}
+	if err := writePNGAtomic(p.frontPath(card), r.Front, png.Encode); err != nil {
+		return fmt.Errorf("card %q: %w", card.GetFullName(), err)
+	}
+	return nil
+}
+
+// ArtworkFaceNames returns the names of the faces whose custom artwork the pipeline
+// looks up for a card, in its order: the two Scryfall face names of a double-faced
+// card, the two half names of a split card, else the decklist front name.
+func ArtworkFaceNames(data scryfall.Card, card common.CardInfo) []string {
+	switch {
+	case common.IsDoubleFacedLayout(data.Layout) && len(data.CardFaces) >= 2:
+		return []string{data.CardFaces[0].Name, data.CardFaces[1].Name}
+	case data.Layout == "split" && len(data.CardFaces) == 2:
+		return []string{data.CardFaces[0].Name, data.CardFaces[1].Name}
+	}
+	return []string{card.GetNameFront()}
+}
+
+// FrontPath is the PNG path of a card below the output folder.
+func (p *Pipeline) FrontPath(card common.CardInfo) string { return p.frontPath(card) }
+
+// BackPath is the PNG path of the back face of a double-faced card (backName:
+// Scryfall's back face name).
+func (p *Pipeline) BackPath(card common.CardInfo, backName string) string {
+	return p.backPath(card, backName)
 }
 
 // loadArt returns the custom artwork of face i (by face name) if there is one,

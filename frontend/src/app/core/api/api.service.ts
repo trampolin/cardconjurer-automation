@@ -1,9 +1,12 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable, catchError, throwError } from 'rxjs';
+import { Observable, catchError, map, throwError } from 'rxjs';
 import {
   ApiErrorBody,
   ApiErrorCode,
+  CardArtwork,
+  Printing,
+  PrintingsResponse,
   CreateJobRequest,
   Defaults,
   Job,
@@ -70,6 +73,39 @@ export class ApiService {
   stopJob(id: string): Observable<Job> {
     return this.http
       .post<Job>(`/api/jobs/${encodeURIComponent(id)}/stop`, null)
+      .pipe(this.mapErrors());
+  }
+
+  private cardUrl(jobId: string, index: number): string {
+    return `/api/jobs/${encodeURIComponent(jobId)}/cards/${index}`;
+  }
+
+  getArtwork(jobId: string, index: number): Observable<CardArtwork> {
+    return this.http.get<CardArtwork>(`${this.cardUrl(jobId, index)}/artwork`).pipe(this.mapErrors());
+  }
+
+  uploadArtwork(jobId: string, index: number, face: number, file: File): Observable<Job> {
+    const form = new FormData();
+    form.append('artwork', file, file.name);
+    return this.http
+      .put<Job>(`${this.cardUrl(jobId, index)}/artwork/${face}`, form)
+      .pipe(this.mapErrors());
+  }
+
+  clearArtwork(jobId: string, index: number, face: number): Observable<Job> {
+    return this.http.delete<Job>(`${this.cardUrl(jobId, index)}/artwork/${face}`).pipe(this.mapErrors());
+  }
+
+  getPrintings(jobId: string, index: number): Observable<Printing[]> {
+    return this.http.get<PrintingsResponse>(`${this.cardUrl(jobId, index)}/printings`).pipe(
+      map((r) => r.printings),
+      this.mapErrors(),
+    );
+  }
+
+  setPrinting(jobId: string, index: number, set: string, collectorNumber: string): Observable<Job> {
+    return this.http
+      .put<Job>(`${this.cardUrl(jobId, index)}/printing`, { set, collectorNumber })
       .pipe(this.mapErrors());
   }
 

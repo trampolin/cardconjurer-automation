@@ -18,12 +18,12 @@ removed in phase 3 (`docs/design-renderer.md`).
 | `pkg/scryfall` | Rate-limited, cached Scryfall client: batch lookup, `art_crop`, mapping to `render.Card` |
 | `pkg/artwork` | Finds the custom artwork file for a card face |
 | `pkg/render` | Native 7th edition renderer, embedded assets, golden image tests |
-| `pkg/pipeline` | Worker pool: lookup -> artwork -> render -> atomic PNG write, one `report.Result` per card |
+| `pkg/pipeline` | Worker pool: lookup -> artwork -> render -> atomic PNG write, one `report.Result` per card; `RenderCard` / `WriteCard` for single-card re-renders |
 | `pkg/runner` | Shared run wiring for CLI and API: cards filter, pipeline, result callback, MPC XML, summary |
 | `pkg/report` | Result statuses, run summary, exit code |
 | `pkg/mpc` | Builds the MPC Autofill XML order from rendered cards |
-| `pkg/api` | HTTP API for the web UI (`go run . serve`): jobs, SSE progress, images, thumbnails, XML, SPA serving; contract in `docs/api.md` |
-| `frontend/` | Angular 20 + Angular Material web UI: form page `/`, job page `/jobs/:id` |
+| `pkg/api` | HTTP API for the web UI (`go run . serve`): jobs, SSE progress, images, thumbnails, XML, SPA serving, card edits after a run (printings list, printing switch, custom artwork upload/clear; `edit.go`); contract in `docs/api.md` |
+| `frontend/` | Angular 20 + Angular Material web UI: form page `/`, job page `/jobs/:id` with the card modal (`features/job/card-dialog`) |
 | `deploy/` | Container setup: `Dockerfile` (node -> Go -> distroless), `Dockerfile.dockerignore`, `compose.yaml`, `README.md` |
 | `Makefile` | `make start` / `make stop` / `make logs` / `make build` for the container |
 | `projects/` | Local user data (CSV, artworks, rendered cards). Gitignored, never commit, never delete |

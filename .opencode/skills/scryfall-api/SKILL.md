@@ -1,6 +1,6 @@
 ---
 name: scryfall-api
-description: Scryfall REST API for Magic card data - required headers, hard rate limits, exact printings by set and collector number, batch lookup via /cards/collection, card fields needed to render a card (oracle text, flavor, colors, color identity, artist, border color, keywords), art_crop images incl. split halves and the creature-saga trim, layouts the renderer supports (normal, saga, split, transform, modal_dfc) and card_faces, the versioned on-disk cache and fixtures. Use when resolving or validating decklist printings, building or changing pkg/scryfall, mapping Scryfall data to render.Card, fetching artwork, or adding any code that calls api.scryfall.com.
+description: Scryfall REST API for Magic card data - required headers, hard rate limits, exact printings by set and collector number, batch lookup via /cards/collection, printings with distinct art via /cards/search, card fields needed to render a card (oracle text, flavor, colors, color identity, artist, border color, keywords), art_crop images incl. split halves and the creature-saga trim, layouts the renderer supports (normal, saga, split, transform, modal_dfc) and card_faces, the versioned on-disk cache and fixtures. Use when resolving or validating decklist printings, building or changing pkg/scryfall, mapping Scryfall data to render.Card, fetching artwork, listing printings for the web UI, or adding any code that calls api.scryfall.com.
 ---
 
 # Scryfall API
@@ -21,7 +21,8 @@ the docs if behavior seems different.
     bounded concurrency).
 - HTTP 429 blocks the client for 30 seconds; repeated abuse gets the app banned. Use
   a shared rate limiter (e.g. `golang.org/x/time/rate`) per endpoint class, honor
-  429 with backoff, and never retry in a tight loop.
+  429 with backoff, and never retry in a tight loop. In `pkg/scryfall` the 2/s class
+  is `classSearch` (used by `/cards/collection` and `/cards/search`).
 - Cache responses for at least 24 hours (e.g. JSON files keyed by
   `<set>/<collector_number>`, and downloaded images by URL path). For large lookups use
   the bulk data files instead.
@@ -37,6 +38,7 @@ the docs if behavior seems different.
 |---|---|
 | Exact printing | `GET /cards/{set}/{collector_number}` (set code lowercase; collector numbers may contain letters, `-`, `★`, e.g. `124p`, `SNC-51` for `plst`; URL-escape the path segment) |
 | Batch of printings | `POST /cards/collection` with `{"identifiers":[{"set":"7ed","collector_number":"253"}, ...]}`; max 75 identifiers per request; response has `data` (found cards) and `not_found` (unmatched identifiers) |
+| Printings of a card with distinct art | `GET /cards/search?q=oracleid:<oracle_id> game:paper&unique=art&order=released&dir=desc` (search class, 2/s); paginated (175 per page), follow `next_page` (`Client.Printings` follows at most `MaxSearchPages` = 10 pages and only `next_page` URLs on the API host); a 404 means no results |
 | By name | `GET /cards/named?exact=<name>` or `?fuzzy=<name>`, optional `&set=<code>` |
 | Errors | non-2xx returns an error object: `{"object":"error","status":404,"code":"not_found","details":"..."}` |
 
@@ -66,6 +68,12 @@ case-sensitively; `Lookup` sends the original casing and retries uppercased on a
 | `border_color` | `black`, `borderless`, ...; card-level (no per-face value). `borderless` creature sagas get no top trim of their `art_crop` |
 | `layout` | which layouts the renderer supports (see below) |
 | `image_uris.art_crop` | fallback artwork when the user has none |
+
+Not rendered, used by the web UI card edits (`pkg/api`): `oracle_id` (printings
+search, same-card check on a printing switch; per face in `card_faces` when absent at
+the top level), `illustration_id` (marks the current art in the printings list; per
+face for double-faced cards), `set_name`, `released_at`, `image_uris.normal` (tile
+image, per face for double-faced cards).
 
 Example (7ed 253, verified 2026-12-31): Llanowar Elves, `{G}`,
 `Creature — Elf Druid`, `{T}: Add {G}.`, flavor "Llanowar covers a million square
@@ -99,6 +107,9 @@ Saga example (dom 21, verified 2027-01-01): History of Benalia, `{1}{W}{W}`,
   `pkg/scryfall/testdata/artcrop/` (fin 36, fin 77, fin 133 back, fic 60, fin 359
   borderless); re-measure if Scryfall changes its crops.
 - URLs carry a `?<timestamp>` cache buster; strip it for the cache key.
+- The web UI's versions grid loads the `normal` images directly from the Scryfall CDN
+  in the browser (URLs passed through by `GET .../printings`); the server does not
+  download them.
 
 ## Layouts and faces
 
@@ -128,7 +139,7 @@ Saga example (dom 21, verified 2027-01-01): History of Benalia, `{1}{W}{W}`,
   Dungeons, attractions and sticker sheets have layout `normal` and currently render
   as normal cards (backlog #65).
 
-## Cache (`pkg/scryfall/lookup.go`, `client.go`)
+## Cache (`pkg/scryfall/lookup.go`, `search.go`, `client.go`)
 
 - Card JSON: one file per printing under the cache dir
   (`os.UserCacheDir()/cardconjurer-automation/scryfall` by default), fresh for 7 days
@@ -136,13 +147,18 @@ Saga example (dom 21, verified 2027-01-01): History of Benalia, `{1}{W}{W}`,
   refetch fails (offline, 429, 5xx). Images are kept until deleted, keyed by URL
   without the `?timestamp`.
 - The cache stores our `Card` struct, not Scryfall's raw response, so it is versioned:
-  `{"cc_cache_version": 2, "card": {...}}` (`cacheEntryVersion`; version 2 added
-  `border_color`). Bump the version whenever code starts relying on a newly added
-  `Card` field. Old unversioned entries (a bare `Card`) count as expired (refetched,
-  rewritten as the current version) but are still served as stale when Scryfall is
-  unreachable. Entries of any other version, corrupt files, `card: null` and entries
-  for the wrong printing are plain misses (no stale use). Outdated entries log at
-  Debug, corrupt ones at Warn.
+  `{"cc_cache_version": 3, "card": {...}}` (`cacheEntryVersion`; version 2 added
+  `border_color`, version 3 added `oracle_id`, `illustration_id`, `set_name`,
+  `released_at` and per-face `oracle_id` / `illustration_id`). Bump the version
+  whenever code starts relying on a newly added `Card` field. Old unversioned entries
+  (a bare `Card`) count as expired (refetched, rewritten as the current version) but
+  are still served as stale when Scryfall is unreachable. Entries of any other version
+  (incl. version 2), corrupt files, `card: null` and entries for the wrong printing
+  are plain misses (no stale use). Outdated entries log at Debug, corrupt ones at Warn.
+- Printings searches: one file per oracle id under `<cache>/search/<oracle_id>.json`
+  (`{"cc_cache_version": 3, "cards": [...]}`), same version and 7-day TTL as card
+  JSON, served stale when a refetch fails (not after a cancellation); other versions
+  and corrupt files are misses.
 - Writes are atomic and run under per-key locks.
 
 ## How it fits this project
@@ -151,7 +167,11 @@ Saga example (dom 21, verified 2027-01-01): History of Benalia, `{1}{W}{W}`,
   via `/cards/collection` in batches of 75 (at most 2 requests per second), caches the
   JSON on disk, maps it to `render.Card`, and fetches `art_crop` when no custom
   artwork exists. `not_found` rows are reported with their CSV line.
-- Keep the client behind an interface so unit tests use a fake; record the JSON for
+- The web UI's card modal lists a card's paper printings with distinct art
+  (`Client.Printings(ctx, oracleID)`, part of the `Source` interface) and can switch
+  a card to one of them (`docs/api.md`, "Card edits").
+- Keep the client behind an interface so unit tests use a fake (fakes implement
+  `Lookup`, `ArtCrop` and `Printings`); record the JSON for
   the renderer fixtures (Llanowar Elves, Serra Angel, Wrath of God, Prodigal Sorcerer,
   Lightning Helix, Adarkar Wastes, Forest, Island, Wastes) in `testdata/`. Saga and
   DFC fixtures are Go literals in the tests; real creature-saga `art_crop`s live in

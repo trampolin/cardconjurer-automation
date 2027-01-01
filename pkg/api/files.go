@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/go-chi/chi/v5"
@@ -202,6 +203,23 @@ func (c *thumbCache) put(key string, v []byte) {
 		}
 	}
 	c.m[key] = v
+}
+
+// dropPath removes every cached thumbnail of the image file at path (keys are
+// "<path>|<mtime>|<size>").
+func (c *thumbCache) dropPath(path string) {
+	prefix := path + "|"
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	kept := c.order[:0]
+	for _, k := range c.order {
+		if strings.HasPrefix(k, prefix) {
+			delete(c.m, k)
+			continue
+		}
+		kept = append(kept, k)
+	}
+	c.order = kept
 }
 
 // build runs fn under the concurrency limit and caches its result.

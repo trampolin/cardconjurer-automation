@@ -35,6 +35,10 @@ type CardFace struct {
 	Colors     []string   `json:"colors,omitempty"`
 	Artist     string     `json:"artist,omitempty"`
 	ImageURIs  *ImageURIs `json:"image_uris,omitempty"`
+	// OracleID and IllustrationID are set per face on double-faced cards, where
+	// Scryfall has none at the top level.
+	OracleID       string `json:"oracle_id,omitempty"`
+	IllustrationID string `json:"illustration_id,omitempty"`
 }
 
 // Card is the subset of Scryfall's card object that this project needs.
@@ -61,6 +65,69 @@ type Card struct {
 	BorderColor     string     `json:"border_color,omitempty"`
 	ImageURIs       *ImageURIs `json:"image_uris,omitempty"`
 	CardFaces       []CardFace `json:"card_faces,omitempty"`
+	// OracleID is the same for every printing of a card (absent at the top level
+	// of some double-faced cards, see EffectiveOracleID). IllustrationID
+	// identifies the artwork (absent on double-faced cards, see FrontIllustrationID).
+	OracleID       string `json:"oracle_id,omitempty"`
+	IllustrationID string `json:"illustration_id,omitempty"`
+	SetName        string `json:"set_name,omitempty"`
+	// ReleasedAt is YYYY-MM-DD as Scryfall gives it.
+	ReleasedAt string `json:"released_at,omitempty"`
+}
+
+// EffectiveOracleID returns the top-level oracle id, else the one of the first face.
+func (c Card) EffectiveOracleID() string {
+	if c.OracleID != "" {
+		return c.OracleID
+	}
+	if len(c.CardFaces) > 0 {
+		return c.CardFaces[0].OracleID
+	}
+	return ""
+}
+
+// FrontIllustrationID returns the top-level illustration id, else the one of the
+// first face.
+func (c Card) FrontIllustrationID() string {
+	if c.IllustrationID != "" {
+		return c.IllustrationID
+	}
+	if len(c.CardFaces) > 0 {
+		return c.CardFaces[0].IllustrationID
+	}
+	return ""
+}
+
+// FrontArtist returns the artist of the front face.
+func (c Card) FrontArtist() string {
+	if c.Artist != "" {
+		return c.Artist
+	}
+	if len(c.CardFaces) > 0 {
+		return c.CardFaces[0].Artist
+	}
+	return ""
+}
+
+// FrontImageNormal returns Scryfall's "normal" image URL of the front: the top-level
+// one, else the one of the first face.
+func (c Card) FrontImageNormal() string {
+	if c.ImageURIs != nil && c.ImageURIs.Normal != "" {
+		return c.ImageURIs.Normal
+	}
+	if len(c.CardFaces) > 0 && c.CardFaces[0].ImageURIs != nil {
+		return c.CardFaces[0].ImageURIs.Normal
+	}
+	return ""
+}
+
+// BackImageNormal returns the "normal" image URL of the back face of a
+// double-faced card, else "".
+func (c Card) BackImageNormal() string {
+	if len(c.CardFaces) >= 2 && c.CardFaces[1].ImageURIs != nil && (c.ImageURIs == nil || c.ImageURIs.Normal == "") {
+		return c.CardFaces[1].ImageURIs.Normal
+	}
+	return ""
 }
 
 // Identifier names one printing. Compare identifiers only after Key. Key is

@@ -79,7 +79,38 @@ export type ApiErrorCode =
   | 'not_found'
   | 'job_running'
   | 'job_not_running'
+  | 'invalid_artwork'
+  | 'invalid_printing'
+  | 'busy'
+  | 'job_outdated'
+  | 'render_failed'
+  | 'scryfall_unavailable'
   | 'internal';
+
+export interface FaceArtwork {
+  face: number;
+  name: string;
+  customArtwork: string | null;
+}
+
+export interface CardArtwork {
+  faces: FaceArtwork[];
+}
+
+export interface Printing {
+  set: string;
+  setName: string;
+  collectorNumber: string;
+  releasedAt: string;
+  artist: string;
+  imageUrl: string;
+  backImageUrl: string | null;
+  current: boolean;
+}
+
+export interface PrintingsResponse {
+  printings: Printing[];
+}
 
 export interface ApiErrorBody {
   error: { code: ApiErrorCode; message: string; jobId: string | null };

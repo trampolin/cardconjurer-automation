@@ -115,10 +115,11 @@ func TestCardCacheEntryVariants(t *testing.T) {
 		{"old unversioned", old, false},
 		{"corrupt", []byte(`{"cc_cache_version": 2, "card": {`), false},
 		{"empty file", nil, false},
+		{"version 2 entry is outdated", entry(2, &card), false},
 		{"version 2 with null card", entry(2, nil), false},
 		{"future version 3", entry(cacheEntryVersion+1, &card), false}, // unknown format: refetch, never trusted
 		{"version 0 explicit", entry(0, &card), false},
-		{"wrong printing in entry", func() []byte { o := card; o.Set = "9ed"; return entry(2, &o) }(), false},
+		{"wrong printing in entry", func() []byte { o := card; o.Set = "9ed"; return entry(cacheEntryVersion, &o) }(), false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -168,8 +169,8 @@ func TestOldFormatEntryRefetchedAndRewritten(t *testing.T) {
 	if err := json.Unmarshal(data, &written); err != nil {
 		t.Fatal(err)
 	}
-	if written.Version != 2 || written.Card.Name != "Llanowar Elves" {
-		t.Errorf("written entry version %d name %q, want version 2 and the fetched card", written.Version, written.Card.Name)
+	if written.Version != cacheEntryVersion || written.Card.Name != "Llanowar Elves" {
+		t.Errorf("written entry version %d name %q, want version %d and the fetched card", written.Version, written.Card.Name, cacheEntryVersion)
 	}
 }
 

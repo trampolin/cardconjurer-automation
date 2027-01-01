@@ -109,6 +109,9 @@ func (k *keyLocks) size() int {
 type Source interface {
 	Lookup(ctx context.Context, ids []Identifier) (LookupResult, error)
 	ArtCrop(ctx context.Context, card Card) (image.Image, string, error)
+	// Printings lists the paper printings of the card with this oracle id, one per
+	// distinct artwork, newest first (see Client.Printings).
+	Printings(ctx context.Context, oracleID string) ([]Card, error)
 }
 
 var _ Source = (*Client)(nil)
@@ -211,8 +214,9 @@ func (c *Client) readCard(k Identifier) (Card, time.Time, bool) {
 // cacheEntryVersion is the format version of the card JSON cache. The cache stores our
 // Card struct, not Scryfall's raw response, so an entry written before a field was added
 // lacks it. Bump it when Card gains a field that code relies on: older entries are then
-// refetched. Version 2: border_color.
-const cacheEntryVersion = 2
+// refetched. Version 2: border_color. Version 3: oracle_id, illustration_id, set_name,
+// released_at and per-face oracle_id / illustration_id (card modal, printings search).
+const cacheEntryVersion = 3
 
 // cacheEntry is the on-disk form of a cached card.
 type cacheEntry struct {
@@ -401,7 +405,7 @@ func (c *Client) fetchCollection(ctx context.Context, keys []Identifier) (map[Id
 	if err != nil {
 		return nil, fmt.Errorf("encode collection request: %w", err)
 	}
-	data, err := c.doAPI(ctx, classCollection, http.MethodPost, "/cards/collection", body)
+	data, err := c.doAPI(ctx, classSearch, http.MethodPost, "/cards/collection", body)
 	if err != nil {
 		return nil, err
 	}

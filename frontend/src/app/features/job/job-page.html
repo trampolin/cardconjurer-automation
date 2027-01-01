@@ -52,15 +52,15 @@
           @if (c.status === 'rendered' || c.status === 'skipped') {
             @if (c.imageUrl && c.thumbnailUrl) {
               @let back = showsBack(c);
-              <a class="tile" data-testid="tile-link" [href]="back ? c.backImageUrl : c.imageUrl" target="_blank" rel="noopener"
-                 [attr.aria-label]="(back ? c.backName : c.name) + ', opens full image in a new tab'">
+              <button type="button" class="tile" data-testid="tile-link" (click)="openCard(c)"
+                      [attr.aria-label]="(back ? c.backName : c.name) + ', open card details'">
                 <img [src]="back ? c.backThumbnailUrl : c.thumbnailUrl" [alt]="back ? (c.backName ?? '') : ''"
                      loading="lazy" width="375" height="525" />
                 <span class="badge ok" data-testid="badge" role="img"
                       [attr.aria-label]="c.status === 'skipped' ? 'Skipped (already rendered)' : 'Rendered'">
                   <mat-icon aria-hidden="true">check_circle</mat-icon>
                 </span>
-              </a>
+              </button>
               @if (c.backThumbnailUrl && c.backImageUrl) {
                 <button type="button" class="flip" data-testid="flip" (click)="toggleFlip(c.index)"
                         [attr.aria-label]="back ? 'Show front face' : 'Show back face'"

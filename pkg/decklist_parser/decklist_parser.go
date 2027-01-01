@@ -50,6 +50,16 @@ func (c *DecklistParser) Parse() ([]common.CardInfo, error) {
 	return ParseReader(c.filename, file)
 }
 
+// IsHeaderRow is the single rule for the optional header row: the first record
+// is a header if and only if its count column is not an integer.
+func IsHeaderRow(first bool, countColumn string) bool {
+	if !first {
+		return false
+	}
+	_, err := strconv.Atoi(strings.TrimSpace(countColumn))
+	return err != nil
+}
+
 // ParseReader parses a decklist from r with the same rules as Parse. source
 // names the input in error messages (a file name); with an empty source the
 // messages read "decklist line 3: ...". An input without any card row returns
@@ -84,7 +94,7 @@ func ParseReader(source string, r io.Reader) ([]common.CardInfo, error) {
 		rawCount := strings.TrimSpace(record[0])
 		count, err := strconv.Atoi(rawCount)
 		if err != nil {
-			if first {
+			if IsHeaderRow(first, rawCount) {
 				// header row
 				first = false
 				continue

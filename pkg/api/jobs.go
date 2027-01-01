@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"cardconjurer-automation/pkg/common"
+	"cardconjurer-automation/pkg/pipeline"
 	"cardconjurer-automation/pkg/report"
 	"cardconjurer-automation/pkg/runner"
 )
@@ -90,6 +91,7 @@ type cardEntry struct {
 	err      string // empty = null
 	hasBack  bool   // available card with a back face image
 	backName string // Scryfall back face name, source of the back file name
+	ver      int    // > 0 after a card edit: the ?v=<n> of the image URLs
 }
 
 // event is one queued SSE message.
@@ -141,7 +143,14 @@ type job struct {
 	now       func() time.Time
 	done      chan struct{} // closed when the job is finished
 
+	// Set by startJob before the job is shared; used by card edits.
+	plCfg        pipeline.Config // configuration of the run (options, folders, source)
+	csvPath      string          // <project>/<project>.csv
+	csvRows      []int           // data row of each card in the CSV
+	cardbackPath string          // common cardback of the XML order, "" for none
+
 	mu          sync.Mutex
+	editSeq     int // last ?v= handed out
 	state       string
 	finishedAt  *time.Time
 	cards       []cardEntry
@@ -205,16 +214,20 @@ func (j *job) cardLocked(i int) cardJSON {
 		c.Error = &msg
 	}
 	if e.status == string(report.StatusRendered) || e.status == string(report.StatusSkipped) {
-		img := fmt.Sprintf("/api/jobs/%s/cards/%d/image", j.id, i)
-		thumb := fmt.Sprintf("/api/jobs/%s/cards/%d/thumbnail", j.id, i)
+		q := ""
+		if e.ver > 0 {
+			q = fmt.Sprintf("?v=%d", e.ver)
+		}
+		img := fmt.Sprintf("/api/jobs/%s/cards/%d/image%s", j.id, i, q)
+		thumb := fmt.Sprintf("/api/jobs/%s/cards/%d/thumbnail%s", j.id, i, q)
 		c.ImageURL, c.ThumbnailURL = &img, &thumb
 		if e.hasBack {
 			name := e.backName
 			if name == "" {
 				name = e.info.GetNameBack()
 			}
-			bimg := fmt.Sprintf("/api/jobs/%s/cards/%d/back/image", j.id, i)
-			bthumb := fmt.Sprintf("/api/jobs/%s/cards/%d/back/thumbnail", j.id, i)
+			bimg := fmt.Sprintf("/api/jobs/%s/cards/%d/back/image%s", j.id, i, q)
+			bthumb := fmt.Sprintf("/api/jobs/%s/cards/%d/back/thumbnail%s", j.id, i, q)
 			c.BackName, c.BackImageURL, c.BackThumbnailURL = &name, &bimg, &bthumb
 		}
 	}

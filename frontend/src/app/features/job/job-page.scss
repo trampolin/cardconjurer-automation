@@ -53,6 +53,10 @@
   background: var(--mat-sys-surface-variant);
   color: inherit;
   text-decoration: none;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
 
   img {
     display: block;
