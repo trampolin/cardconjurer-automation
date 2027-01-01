@@ -140,12 +140,11 @@ func (r *Renderer) renderCard(c Card, art image.Image, o options) (*image.RGBA, 
 			return nil, fmt.Errorf("card %q: %w", c.Name, err)
 		}
 	}
-	costW, err := limitTitle(e, text, c.Face, strings.TrimSpace(c.ManaCost))
-	if err != nil {
+	if err := limitTitle(e, text, strings.TrimSpace(c.ManaCost)); err != nil {
 		return nil, fmt.Errorf("card %q: %w", c.Name, err)
 	}
 	if c.Face.hasMarker() {
-		drawFaceMarker(card, c.Face, costW)
+		drawFaceMarker(card, c.Face, 0)
 	}
 	if c.Face.hasHint() {
 		if err := e.drawFaceHint(card, c.Face); err != nil {
@@ -256,9 +255,6 @@ func buildTexts(c Card, o options, spec frameSpec, basic bool) ([]fieldText, err
 		return nil, err
 	}
 	tBox := titleBox
-	if c.Face.hasMarker() {
-		tBox = faceTitleBox(c.Face)
-	}
 	if saga {
 		tBox.y = sagaTitleY
 	}

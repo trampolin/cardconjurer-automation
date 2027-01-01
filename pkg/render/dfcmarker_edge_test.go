@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// A transform back with a mana cost: the triangle sits left of the cost, the title is
-// limited left of the triangle, and the card renders differently from one without cost.
+// A transform back with a mana cost: the title is limited left of the cost exactly as on
+// a single-faced card, and the card renders differently from one without cost.
 func TestTransformBackWithManaCost(t *testing.T) {
 	c := dfcDelverBack
 	c.ManaCost = "{2}{U}{U}"
@@ -24,22 +24,16 @@ func TestTransformBackWithManaCost(t *testing.T) {
 	if string(img.Pix) == string(img2.Pix) {
 		t.Error("mana cost changed nothing")
 	}
-	W := float64(cardPxW)
-	costW := 3 * 0.05 * W
-	cx, _, bw := c.Face.markerBox(cardPxW, cardPxH, costW)
-	if right := (manaBox.x+manaBox.w)*W - costW; cx+bw/2 > right {
-		t.Errorf("triangle right edge %.1f overlaps the cost starting at %.1f", cx+bw/2, right)
+	right, costLeft := titleRightEdge(t, c)
+	if gap := titleCostGap * cardPxW; right > costLeft-gap+1e-6 {
+		t.Errorf("title ends at %.1f, cost starts at %.1f", right, costLeft)
 	}
-	limit, ok := c.Face.titleLimit(cardPxW, cardPxH, costW)
-	if !ok || limit > cx-bw/2 {
-		t.Errorf("title limit %.1f (%v) reaches the triangle at %.1f", limit, ok, cx-bw/2)
-	}
-	if limit <= titleBox.x*W {
-		t.Errorf("title limit %.1f leaves no room for the title", limit)
+	if right <= titleBox.x*cardPxW {
+		t.Errorf("title right edge %.1f leaves no room for the title", right)
 	}
 }
 
-// A very long title still renders on every marker style (the title shrinks to fit).
+// A very long title still renders on every face (the title shrinks to fit).
 func TestMarkerLongTitleRenders(t *testing.T) {
 	long := strings.Repeat("Extraordinarily Lengthy Name ", 3)
 	for _, tc := range []struct {
@@ -51,8 +45,8 @@ func TestMarkerLongTitleRenders(t *testing.T) {
 		{"modal back with cost", mdfcEsikaBack},
 		{"transform front", dfcDelverFront},
 		{"transform back", dfcDelverBack},
-		{"day/night front", dfcHuntmasterFront},
-		{"day/night back", dfcHuntmasterBack},
+		{"werewolf-like front", dfcHuntmasterFront},
+		{"werewolf-like back", dfcHuntmasterBack},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := tc.card
@@ -67,17 +61,5 @@ func TestMarkerLongTitleRenders(t *testing.T) {
 				t.Error("long title rendered identically to the short one")
 			}
 		})
-	}
-}
-
-// The modal marker leaves the title box start after the marker for any title length.
-func TestModalTitleBoxClearOfMarker(t *testing.T) {
-	W := float64(cardPxW)
-	for _, back := range []bool{false, true} {
-		f := Face{Kind: FaceModal, Back: back, OtherTypeLine: "Land"}
-		cx, _, bw := f.markerBox(cardPxW, cardPxH, 0)
-		if nb := faceTitleBox(f).px(cardPxW, cardPxH); nb.x < cx+bw/2 {
-			t.Errorf("back=%v: title starts at %.1f, marker ends at %.1f (card %.0f)", back, nb.x, cx+bw/2, W)
-		}
 	}
 }

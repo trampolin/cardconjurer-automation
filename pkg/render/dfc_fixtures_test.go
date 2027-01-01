@@ -60,13 +60,13 @@ var (
 		Name: "Huntmaster of the Fells", ManaCost: "{2}{R}{G}", TypeLine: "Creature \u2014 Human Werewolf",
 		OracleText: "Whenever this creature enters or transforms into Huntmaster of the Fells, create a 2/2 green Wolf creature token and you gain 2 life.\nAt the beginning of each upkeep, if no spells were cast last turn, transform this creature.",
 		Power:      "2", Toughness: "2", Colors: []string{"G", "R"}, ColorIdentity: []string{"G", "R"}, Artist: "Chris Rahn",
-		Face: Face{Kind: FaceTransform, DayNight: true},
+		Face: Face{Kind: FaceTransform},
 	}
 	dfcHuntmasterBack = Card{
 		Name: "Ravager of the Fells", TypeLine: "Creature \u2014 Werewolf",
 		OracleText: "Trample\nWhenever this creature transforms into Ravager of the Fells, it deals 2 damage to target opponent or planeswalker and 2 damage to up to one target creature that player or that planeswalker's controller controls.\nAt the beginning of each upkeep, if a player cast two or more spells last turn, transform this creature.",
 		Power:      "4", Toughness: "4", Colors: []string{"G", "R"}, ColorIdentity: []string{"G", "R"}, Artist: "Chris Rahn",
-		Face: Face{Kind: FaceTransform, Back: true, DayNight: true},
+		Face: Face{Kind: FaceTransform, Back: true},
 	}
 	mdfcValkiFront = Card{
 		Name: "Valki, God of Lies", ManaCost: "{1}{B}", TypeLine: "Legendary Creature \u2014 God",

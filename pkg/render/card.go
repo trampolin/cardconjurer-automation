@@ -72,14 +72,12 @@ const (
 	// FaceNone is a single-faced card.
 	FaceNone FaceKind = iota
 	// FaceTransform is a face of a transforming double-faced card (Scryfall layout
-	// "transform"). The title gets the retro marker, a small grey triangle: pointing up
-	// directly left of the title on the front, pointing down at the right end of the title
-	// bar on the back (left of the mana cost, if any). With Face.DayNight the marker is a
-	// grey sun (front) or crescent moon (back) left of the title instead.
+	// "transform"). Every face gets the retro marker, a small grey triangle left of the
+	// title: pointing up on the front, down on the back. The title keeps its normal box.
 	FaceTransform
-	// FaceModal is a face of a modal double-faced card (layout "modal_dfc"): the title
-	// gets a grey equilateral triangle, pointing right on the front and left on the back,
-	// left of the title, and the rules box ends with a hint line naming the other face.
+	// FaceModal is a face of a modal double-faced card (layout "modal_dfc"): the same
+	// triangle marker as FaceTransform, and the rules box ends with a hint line naming the
+	// other face.
 	FaceModal
 )
 
@@ -90,10 +88,6 @@ type Face struct {
 	Kind FaceKind
 	// Back is true for the back face.
 	Back bool
-	// DayNight selects the day/night marker (grey sun on the front, crescent moon on the
-	// back, both left of the title) of werewolf cards instead of the retro triangle. Only
-	// valid with FaceTransform.
-	DayNight bool
 	// OtherTypeLine and OtherManaCost describe the other face (Scryfall wording); used
 	// for the hint line of FaceModal faces. OtherManaCost may be empty.
 	OtherTypeLine string
@@ -104,14 +98,11 @@ type Face struct {
 func (f Face) validate() error {
 	switch f.Kind {
 	case FaceNone:
-		if f.Back || f.DayNight || f.OtherTypeLine != "" || f.OtherManaCost != "" {
+		if f.Back || f.OtherTypeLine != "" || f.OtherManaCost != "" {
 			return fmt.Errorf("face data on a single-faced card: %w", ErrInvalidCard)
 		}
 	case FaceTransform:
 	case FaceModal:
-		if f.DayNight {
-			return fmt.Errorf("day/night marker on a modal face: %w", ErrInvalidCard)
-		}
 		if strings.TrimSpace(f.OtherTypeLine) == "" {
 			return fmt.Errorf("modal face without the other face's type line: %w", ErrInvalidCard)
 		}

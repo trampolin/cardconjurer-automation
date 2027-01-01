@@ -564,12 +564,11 @@ func (r *Renderer) renderSaga(c Card, art image.Image, o options) (*image.RGBA, 
 	if err := e.drawSaga(card, r.a.sagaShieldTex("saga/"+spec.Frame, frame), body); err != nil {
 		return nil, fmt.Errorf("card %q: %w", c.Name, err)
 	}
-	costW, err := limitTitle(e, text, c.Face, strings.TrimSpace(c.ManaCost))
-	if err != nil {
+	if err := limitTitle(e, text, strings.TrimSpace(c.ManaCost)); err != nil {
 		return nil, fmt.Errorf("card %q: %w", c.Name, err)
 	}
 	if c.Face.hasMarker() {
-		drawFaceMarkerDY(card, c.Face, costW, (sagaTitleY-titleBox.y)*float64(ch))
+		drawFaceMarker(card, c.Face, (sagaTitleY-titleBox.y)*float64(ch))
 	}
 	for _, t := range text {
 		if err := e.drawField(card, t.style, t.paras); err != nil {

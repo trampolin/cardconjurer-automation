@@ -1,6 +1,6 @@
 ---
 name: render-7ed
-description: Native Go renderer for Magic cards in the 7th edition frame (pkg/render) - Card model, Render API and options, frame selection ported from CardConjurer's Seventh pack, hybrid frames (two-color stone blend, split rules box, dark text over the white half), layout values, rich text (mana symbols, reminder and flavor italics, shrink to fit, title gap to the mana cost), basic land glyph, planeswalkers (ability blocks, vintage vector loyalty shields, starting loyalty, spacing modes), double-faced cards (render.Face, INR retro markers, day/night, MDFC hint line), split cards (Card.Halves, WithSplitArt, rotated halves), sagas (retro saga frame, hexagon chapter markers, chapter parsing, reminder vs banner, dividers that start at the banner blade, generated artifact/colorless saga frames), embedded assets, MPC bleed, golden image tests and the visual review loop. Use when changing, testing or reviewing pkg/render, adding a card layout, mapping Scryfall data to render.Card, or judging rendered cards.
+description: Native Go renderer for Magic cards in the 7th edition frame (pkg/render) - Card model, Render API and options, frame selection ported from CardConjurer's Seventh pack, hybrid frames (two-color stone blend, split rules box, dark text over the white half), layout values, rich text (mana symbols, reminder and flavor italics, shrink to fit, title gap to the mana cost), basic land glyph, planeswalkers (ability blocks, vintage vector loyalty shields, starting loyalty, spacing modes), double-faced cards (render.Face, INR retro triangle marker, MDFC hint line), split cards (Card.Halves, WithSplitArt, rotated halves), sagas (retro saga frame, hexagon chapter markers, chapter parsing, reminder vs banner, dividers that start at the banner blade, generated artifact/colorless saga frames), embedded assets, MPC bleed, golden image tests and the visual review loop. Use when changing, testing or reviewing pkg/render, adding a card layout, mapping Scryfall data to render.Card, or judging rendered cards.
 ---
 
 # 7th edition renderer (`pkg/render`)
@@ -17,7 +17,8 @@ text boxes and CardConjurer's shield geometry), `packOldSaga.js` and `versionSag
 embedded): `pkg/render/assets/examples/` (`7ed-328-forest.webp`,
 `inr-457-delver-of-secrets.webp`, `inr-457-insectile-aberration.webp`,
 `apc-128-fire.webp`, `dom-21-history-of-benalia.png`,
-`rvr-363-deathrite-shaman.webp`).
+`rvr-363-deathrite-shaman.webp`). The DFC marker was measured on Scryfall's PNGs of
+inr 454 (Aberrant Researcher // Perfected Form, 745 x 1040), which are not in the repo.
 
 Priority set by the user: a good-looking 7th edition card, not pixel parity with
 CardConjurer. Visual decisions are the user's; offer comparison goldens.
@@ -80,7 +81,7 @@ img, err := render.Render(card, art)     // shared default renderer
   pixels; a comment may state the resulting pixels at 1500 x 2100.
 - Outer frame edges at 1500 x 2100 (first non-black pixel): left x = 80, bottom
   y = 2017 (83 px from the bottom). Top and right are assumed symmetric, not measured
-  (backlog #76).
+  (backlog #76). The saga frames' left edge at the title row is x = 75.
 
 ## Frames (`frame.go`)
 
@@ -158,11 +159,11 @@ cards". CardConjurer's Seventh pack would give these cards the gold frame.
   plain offset shadow, no blur (black without shadow under `WithDarkTextOnWhite`);
   the mana cost is symbols only, without shadow. P/T only when both values are
   non-blank (`hasPT`, trimmed).
-- Title gap (all cards, `limitTitle` in `dfcmarker.go`): the title box ends `inrGap`
-  (0.012 W) left of the mana cost's left edge (cost width measured at full `manaSize`
-  incl. symbol spacing, as drawn) or of the DFC back marker; a long title then shrinks.
-  The limited title is never narrower than `titleMinW` (0.2 W). No cost and no marker:
-  box unchanged.
+- Title gap (all cards, `limitTitle` in `dfcmarker.go`, returns only an error): the
+  title box ends `titleCostGap` (0.012 W) left of the mana cost's left edge (cost width
+  measured at full `manaSize` incl. symbol spacing, as drawn); a long title then
+  shrinks. The limited title is never narrower than `titleMinW` (0.2 W). No cost: box
+  unchanged. The DFC marker never limits the title (it sits left of the title box).
 - MPlantin has a U+2212 (minus sign) glyph entry that draws nothing: draw the en dash
   instead (`pwCostText`, `substMinus`).
 
@@ -251,29 +252,32 @@ Scryfall layouts `transform` and `modal_dfc`. Each face is rendered as its own c
 identity for land faces): a normal 7th edition card, a planeswalker, or a saga (a face
 with the `Saga` subtype goes to `renderSaga`, e.g. Fable of the Mirror-Breaker front,
 the praetors' backs). The pipeline writes two PNGs. Decisions:
-`docs/design-renderer.md`, "Double-faced cards". No color indicator (user decision).
+`docs/design-renderer.md`, "Double-faced cards" (current marker rule: "DFC marker
+simplified"). No color indicator (user decision).
 
-- `render.Face{Kind, Back, DayNight, OtherTypeLine, OtherManaCost}`. `Kind` is
-  `FaceNone` (zero, single-faced), `FaceTransform` or `FaceModal`. `Face.validate`
-  returns `ErrInvalidCard` for face data on `FaceNone`, `DayNight` on a modal face, a
-  modal face without `OtherTypeLine`, or an unknown kind.
+- `render.Face{Kind, Back, OtherTypeLine, OtherManaCost}`. `Kind` is `FaceNone`
+  (zero, single-faced), `FaceTransform` or `FaceModal`. `Face.validate` returns
+  `ErrInvalidCard` for face data on `FaceNone`, a modal face without `OtherTypeLine`,
+  or an unknown kind.
 - Mapping (`pkg/scryfall.ToRenderFaces`): front = `card_faces[0]`, back =
   `card_faces[1]`; a face whose type line has `Battle`, `Class` or `Case`
-  (`unsupportedFaceWords`) fails the whole card with `ErrUnsupported`. `DayNight` is
-  set for werewolves only (`isDayNight`: a face with the `Werewolf` subtype or the
-  `Daybound`/`Nightbound` keyword; older sun/moon cards get the triangle, backlog #73).
-- Markers (always on, INR retro style: light grey fill `#c8c8cc`, thin dark outline
-  `#2a2a2e`), reference `assets/examples/inr-457-*.webp`:
-  - Transform front: small triangle (0.033 W x 0.021 H) pointing up, directly left of
-    the title (title moves right). Transform back: pointing down at the right end of the
-    title bar (left of the mana cost if any); the title keeps its normal start and is
-    shortened so it never runs into the marker or the cost (`limitTitle`).
-  - Day/night (werewolves): grey sun on the front, crescent moon on the back, both left
-    of the title; the sun is slightly larger than the triangle, with eight short,
-    thick rays.
-  - Modal: equilateral triangle with the same visual weight, pointing right on the
-    front and left on the back, left of the title.
-  - Saga faces: same markers, moved down to the saga title (`drawFaceMarkerDY`).
+  (`unsupportedFaceWords`) fails the whole card with `ErrUnsupported`. Werewolves and
+  other sun/moon cards are plain transform faces (no day/night marker).
+- Marker (always on, every face with `Kind != FaceNone`: transform and modal,
+  werewolves included; INR retro style measured on inr 454 Aberrant Researcher //
+  Perfected Form, in scan units `markerU` = 1/744 W): one triangle 0.0363 W wide and
+  0.0269 W tall with a short flat tip and chamfered base corners, fill `#b8bec1`,
+  1-scan-px outline `#262628`, a 3-step bevel band (`markerBand`, dark to light) along
+  the flat side. **Front points up, back points down** (the back is the front flipped).
+  Horizontally centered between the frame's outer left edge (`markerFrameX` =
+  80/1500 W) and `titleBox.x`; vertical center `markerCenterY` = 0.0655 H (on the
+  title's capitals). Fixed position, not per first letter (the ink of `A`/`P` starts
+  2-5 px left of the box; about 13-16 px gap to the marker, 18 px to the frame). The
+  title keeps the single-faced title box. Supersampled 4 x 4 (`paintShape`,
+  `insetConvex`). Drawn by `drawFaceMarker(dst, f, dy)`; saga faces pass
+  `dy = (sagaTitleY - titleBox.y) * H`. On the saga frames the edge at the title row
+  is x = 75, so the marker sits about 2.5 px right of the exact midpoint (accepted).
+  No sun/moon and no sideways triangles any more.
 - MDFC hint line (`FaceModal` only, always on): at the bottom of the rules box a thin
   divider, below it the other face's type line in italic MPlantin (0.028 H) and its
   mana cost right-aligned (symbols 0.78 x 0.034 H). The rules text area ends
@@ -384,7 +388,7 @@ retro saga (`packOldSaga.js` + `versionSaga.js`). Decisions and history:
 - Creature sagas: P/T at the normal 7th edition P/T box (no P/T box in the saga
   frames); artist and bottom lines narrowed to end left of it (`sagaFooterBox`).
 - DFC markers: as on normal faces, lowered by the title y difference
-  (`drawFaceMarkerDY`). The title gap (`limitTitle`) applies as on every card.
+  (`drawFaceMarker` with `dy`). The title gap (`limitTitle`) applies as on every card.
 - Generated artifact/colorless saga frames: `sagaframe_gen_test.go`
   (`TestGenerateSagaFrames`) composes `a.png`/`c.png` from the normal 7ED `a`/`c`
   frames (stone, rules box texture rotated 90 degrees and scaled) and the structure
@@ -425,8 +429,8 @@ retro saga (`packOldSaga.js` + `versionSaga.js`). Decisions and history:
   `wrath-of-god-dark`; saga variants `saga-history-of-benalia-dark`, `saga-bahamut-dark`;
   hybrid variants `hybrid-lavinia-dark`, `hybrid-kitchen-finks-dark`).
 - `dfcFixtures` (`dfc_fixtures_test.go`): Delver of Secrets, Jace, Vryn's Prodigy
-  (planeswalker back), Huntmaster of the Fells (day/night), Shatterskull Smashing,
-  Esika, Valki (modal) - goldens `dfc-*-front/back`, `mdfc-*-front/back`.
+  (planeswalker back), Huntmaster of the Fells (werewolf, same triangle), Shatterskull
+  Smashing, Esika, Valki (modal) - goldens `dfc-*-front/back`, `mdfc-*-front/back`.
 - `splitFixtures` (`split_test.go`): Fire // Ice, Armed // Dangerous, Bottomless Pool //
   Locker Room, Assure // Assemble (hybrid half) - goldens `split-*`; split goldens pass
   nil `art` and `WithSplitArt`.
@@ -444,7 +448,10 @@ retro saga (`packOldSaga.js` + `versionSaga.js`). Decisions and history:
   uses the landscape art.
 - Topic tests: `planeswalker_test.go`, `planeswalker_edge_test.go`,
   `pwshield_edge_test.go`, `pwshield_gaps_test.go`, `pwminblock_test.go`;
-  `dfcmarker_test.go`, `dfcmarker_edge_test.go`, `mdfchint_test.go`,
+  `dfcmarker_test.go`, `dfcmarker_edge_test.go`, `dfcmarker_pixels_test.go` (marker
+  orientation, title area identical to the single-faced card, no marker on split and
+  single cards, clear of wide first letters, back title gap with a big cost,
+  concurrency), `mdfchint_test.go`,
   `mdfchint_edge_test.go`; `split_test.go` (colors, layout, rotation, misuse, bottom
   line, option regions), `split_edge_test.go` (tester edge cases, concurrency);
   `hybrid_test.go` (selection, layers, dark-text side rule, `overWhiteHalf`, pixels per
@@ -503,7 +510,10 @@ retro saga (`packOldSaga.js` + `versionSaga.js`). Decisions and history:
    Before describing a scan's look to the user in frame terms, compare it with an
    existing golden of that frame: the 7th edition gold rules box is pink-grey, not
    the parchment a retro scan may show (hybrid cards were first specified wrongly
-   because of this).
+   because of this). To match a small element of a scan (a marker, a symbol), measure
+   it with a throwaway test in `.tmp/<task>/` (`go test ./.tmp/<task>/<dir>` works;
+   `./...` skips dot directories) and compare 8x nearest-neighbour crops of the scan
+   and the render.
 3. Extend `render.Card` only as needed; unsupported layouts must keep failing with
    `ErrUnsupported` until implemented. Keep existing output pixel-identical.
 4. Add a fixture and golden per new visual case, with art of the right aspect

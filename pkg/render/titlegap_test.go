@@ -22,10 +22,10 @@ func titleRightEdge(t *testing.T, c Card) (titleRight, costLeft float64) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	costW, err := limitTitle(e, text, c.Face, strings.TrimSpace(c.ManaCost))
-	if err != nil {
+	if err := limitTitle(e, text, strings.TrimSpace(c.ManaCost)); err != nil {
 		t.Fatal(err)
 	}
+	costW := testCostWidth(t, e, strings.TrimSpace(c.ManaCost))
 	for _, ft := range text {
 		if ft.style.font == fontGoudy {
 			titleRight = (ft.style.box.x + ft.style.box.w) * cardPxW
@@ -37,8 +37,26 @@ func titleRightEdge(t *testing.T, c Card) (titleRight, costLeft float64) {
 	return titleRight, costLeft
 }
 
+// testCostWidth measures the mana cost the way limitTitle does (0 without a cost).
+func testCostWidth(t *testing.T, e *env, manaCost string) float64 {
+	t.Helper()
+	if manaCost == "" {
+		return 0
+	}
+	segs, err := parseManaCost(manaCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := e.measurer(fontPlantin)
+	w := 0.0
+	for _, s := range segs {
+		w += m(s, manaSize*float64(e.h))
+	}
+	return w
+}
+
 func TestTitleKeepsGapToManaCost(t *testing.T) {
-	gap := inrGap * cardPxW
+	gap := titleCostGap * cardPxW
 	tests := []struct {
 		name string
 		card Card
@@ -89,10 +107,10 @@ func TestTitleBoxMinimumWidth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	costW, err := limitTitle(e, text, c.Face, strings.TrimSpace(c.ManaCost))
-	if err != nil {
+	if err := limitTitle(e, text, strings.TrimSpace(c.ManaCost)); err != nil {
 		t.Fatal(err)
 	}
+	costW := testCostWidth(t, e, strings.TrimSpace(c.ManaCost))
 	if costW < 0.7*cardPxW {
 		t.Fatalf("cost width %.0f is not wide enough for this test", costW)
 	}

@@ -2,133 +2,223 @@ package render
 
 import (
 	"errors"
+	"image"
 	"math"
 	"testing"
 )
 
-func TestMarkerGeometry(t *testing.T) {
-	W, H := float64(cardPxW), float64(cardPxH)
-	tb := titleBox.px(cardPxW, cardPxH)
-	faces := map[string]Face{
-		"transform front": {Kind: FaceTransform},
-		"daynight front":  {Kind: FaceTransform, DayNight: true},
-		"daynight back":   {Kind: FaceTransform, Back: true, DayNight: true},
-		"modal front":     {Kind: FaceModal, OtherTypeLine: "Land"},
-		"modal back":      {Kind: FaceModal, Back: true, OtherTypeLine: "Land"},
+// markerFillBox returns the bounding box (pixels of the card, bleed removed) of the marker's
+// exact fill color and the fill width of its top and bottom halves, searching the title bar
+// left of the title box. ok is false when no fill pixel is found.
+func markerFillBox(img *image.RGBA, dy int) (box image.Rectangle, topW, botW int, ok bool) {
+	bx, by := bleedPx(cardPxW, cardPxH)
+	y0 := int(titleBox.y*cardPxH) + dy
+	y1 := int((titleBox.y+titleBox.h)*cardPxH) + dy
+	x0, x1 := int(markerFrameX*cardPxW), int(titleBox.x*cardPxW)
+	box = image.Rectangle{Min: image.Pt(1<<30, 1<<30), Max: image.Pt(-1, -1)}
+	var fill [][2]int
+	for y := y0; y < y1; y++ {
+		for x := x0; x < x1; x++ {
+			c := img.RGBAAt(bx+x, by+y)
+			if c.R == markerFill.R && c.G == markerFill.G && c.B == markerFill.B {
+				fill = append(fill, [2]int{x, y})
+				box.Min.X, box.Min.Y = min(box.Min.X, x), min(box.Min.Y, y)
+				box.Max.X, box.Max.Y = max(box.Max.X, x+1), max(box.Max.Y, y+1)
+			}
+		}
 	}
-	for name, f := range faces {
-		t.Run(name, func(t *testing.T) {
-			cx, cy, bw := f.markerBox(cardPxW, cardPxH, 0)
-			if cx-bw/2 < tb.x-1e-9 || cy-inrH*W/2 < tb.y || cy+inrH*W/2 > tb.y+tb.h+0.005*H {
-				t.Errorf("marker outside the title bar: center %.1f,%.1f width %.1f, title box %+v", cx, cy, bw, tb)
+	if len(fill) == 0 {
+		return box, 0, 0, false
+	}
+	mid := (box.Min.Y + box.Max.Y) / 2
+	// Count fill pixels per half: a triangle has more of them in its wide half.
+	for _, p := range fill {
+		if p[1] < mid {
+			topW++
+		} else {
+			botW++
+		}
+	}
+	return box, topW, botW, true
+}
+
+// firstTitleInk returns the x of the leftmost white title pixel right of the frame edge, or
+// -1.
+func firstTitleInk(img *image.RGBA, dy int) int {
+	bx, by := bleedPx(cardPxW, cardPxH)
+	y0 := int(titleBox.y*cardPxH) + dy
+	y1 := int((titleBox.y+titleBox.h)*cardPxH) + dy
+	for x := int(markerFrameX * cardPxW); x < cardPxW/2; x++ {
+		for y := y0; y < y1; y++ {
+			c := img.RGBAAt(bx+x, by+y)
+			if c.R > 250 && c.G > 250 && c.B > 250 {
+				return x
 			}
-			nb := faceTitleBox(f).px(cardPxW, cardPxH)
-			if gap := nb.x - (cx + bw/2); gap < 0.01*W {
-				t.Errorf("gap between marker and title is %.1f px, want at least %.1f", gap, 0.01*W)
+		}
+	}
+	return -1
+}
+
+// Every DFC face draws the same triangle left of the title: up on the front, down on the
+// back, centered between the frame edge and the title box start, clear of both.
+func TestMarkerUpFrontDownBack(t *testing.T) {
+	tests := []struct {
+		name string
+		card Card
+	}{
+		{"transform front", dfcDelverFront},
+		{"transform back", dfcDelverBack},
+		{"werewolf-like front", dfcHuntmasterFront},
+		{"werewolf-like back", dfcHuntmasterBack},
+		{"modal front", mdfcShatterskullFront},
+		{"modal back", mdfcShatterskullBack},
+		{"modal back with cost", mdfcEsikaBack},
+		{"saga front", sagaFableFront},
+		{"saga back", sagaFableBack},
+	}
+	r := New()
+	var sizes []image.Point
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			img, err := r.Render(tc.card, nil)
+			if err != nil {
+				t.Fatal(err)
 			}
-			if d := nb.x + nb.w - (tb.x + tb.w); d > 1e-6 || d < -1e-6 {
-				t.Errorf("title right edge moved by %.3f", d)
+			dy := 0
+			if IsSaga(tc.card.TypeLine) {
+				dy = int(math.Round((sagaTitleY - titleBox.y) * cardPxH))
+			}
+			box, topW, botW, ok := markerFillBox(img, dy)
+			if !ok {
+				t.Fatal("no marker found")
+			}
+			sizes = append(sizes, box.Size())
+			if tc.card.Face.Back {
+				if botW >= topW {
+					t.Errorf("back marker is not pointing down: fill top %d, bottom %d", topW, botW)
+				}
+			} else if topW >= botW {
+				t.Errorf("front marker is not pointing up: fill top %d, bottom %d", topW, botW)
+			}
+			// Horizontal center: midway between the frame edge and the title box start.
+			wantX := markerCenterX() * cardPxW
+			outer := tc.card.Face.markerShape(wantX, 0, cardPxW)
+			left, right := outer[7].x, outer[3].x
+			if got := (left + right) / 2; math.Abs(got-wantX) > 1e-6 {
+				t.Errorf("polygon is not centered: %.2f vs %.2f", got, wantX)
+			}
+			if got := float64(box.Min.X+box.Max.X) / 2; math.Abs(got-wantX) > 1.5 {
+				t.Errorf("marker center x %.1f, want %.1f (midpoint of %.1f and %.1f)",
+					got, wantX, markerFrameX*cardPxW, titleBox.x*cardPxW)
+			}
+			// Clear of the frame edge and of the first title letter.
+			if left < markerFrameX*cardPxW+4 {
+				t.Errorf("marker reaches the frame edge: left %.1f, frame %.1f", left, markerFrameX*cardPxW)
+			}
+			if right > titleBox.x*cardPxW {
+				t.Errorf("marker right edge %.1f overlaps the title box at %.1f", right, titleBox.x*cardPxW)
+			}
+			if ink := firstTitleInk(img, dy); ink >= 0 && float64(ink) < right+4 {
+				t.Errorf("title ink starts at %d, marker ends at %.1f", ink, right)
 			}
 		})
 	}
-}
-
-// The INR back triangle sits at the right end of the title bar, the title keeps its
-// start; with a mana cost the triangle is left of the cost.
-func TestMarkerINRBack(t *testing.T) {
-	W := float64(cardPxW)
-	f := Face{Kind: FaceTransform, Back: true}
-	if faceTitleBox(f) != titleBox {
-		t.Errorf("title box moved: %+v", faceTitleBox(f))
-	}
-	for _, costW := range []float64{0, 150} {
-		cx, _, bw := f.markerBox(cardPxW, cardPxH, costW)
-		right := (manaBox.x + manaBox.w) * W
-		if costW == 0 && cx+bw/2 != right {
-			t.Errorf("triangle right edge %.1f, want the mana box edge %.1f", cx+bw/2, right)
-		}
-		if costW > 0 && cx+bw/2 > right-costW {
-			t.Errorf("triangle overlaps the cost: right edge %.1f, cost starts at %.1f", cx+bw/2, right-costW)
-		}
-		limit, ok := f.titleLimit(cardPxW, cardPxH, costW)
-		if !ok || limit > cx-bw/2 {
-			t.Errorf("title limit %.1f (%v) overlaps the triangle at %.1f", limit, ok, cx-bw/2)
-		}
-	}
-	// The other styles have no right-end marker.
-	if _, ok := (Face{Kind: FaceTransform}).titleLimit(cardPxW, cardPxH, 0); ok {
-		t.Error("front limits the title without a cost")
-	}
-}
-
-// The modal triangle is equilateral with about the area of the INR up-triangle.
-func TestModalTriangleShape(t *testing.T) {
-	W := float64(cardPxW)
-	area := func(p []pwPt) float64 {
-		return abs64((p[1].x-p[0].x)*(p[2].y-p[0].y)-(p[2].x-p[0].x)*(p[1].y-p[0].y)) / 2
-	}
-	d := func(a, b pwPt) float64 { return math.Hypot(a.x-b.x, a.y-b.y) }
-	inr := area((Face{Kind: FaceTransform}).inrTriangle(100, 100, W))
-	for _, back := range []bool{false, true} {
-		p := (Face{Kind: FaceModal, Back: back}).inrTriangle(100, 100, W)
-		a, b, c := d(p[0], p[1]), d(p[1], p[2]), d(p[0], p[2])
-		if abs64(a-b) > 0.01*a || abs64(b-c) > 0.01*a {
-			t.Errorf("back=%v: sides %.2f %.2f %.2f are not equal", back, a, b, c)
-		}
-		if r := area(p) / inr; r < 0.97 || r > 1.03 {
-			t.Errorf("back=%v: area is %.2f x the INR triangle's", back, r)
-		}
-		if (p[0].x > 100) != !back {
-			t.Errorf("back=%v: apex at x=%.1f points the wrong way", back, p[0].x)
+	for i, s := range sizes {
+		if abs(s.X-sizes[0].X) > 1 || abs(s.Y-sizes[0].Y) > 1 {
+			t.Errorf("marker %d has size %v, want %v like the first", i, s, sizes[0])
 		}
 	}
 }
 
-func abs64(v float64) float64 { return math.Abs(v) }
+func abs(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
 
-// The sun has eight thick rays, each wide enough to survive the outline.
-func TestSunRays(t *testing.T) {
-	s := sunSize * cardPxW
-	sun := sunShape(0, 0, s)
-	const n = 720
-	r := 0.45 * s
-	runs, prev := 0, sun(r, 0.0)
-	var inRay float64
-	for i := 1; i <= n; i++ {
-		a := 2 * math.Pi * float64(i) / n
-		cur := sun(r*math.Cos(a), r*math.Sin(a))
-		if cur && !prev {
-			runs++
+// The title box of a DFC face is the one of a single-faced card (saga faces included), and
+// the text is drawn at the same place.
+func TestFaceTitleBoxUnchanged(t *testing.T) {
+	titleStyle := func(c Card) fieldStyle {
+		t.Helper()
+		spec, err := selectFrame(c)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if cur {
-			inRay++
+		text, err := buildTexts(c, options{}, spec, false)
+		if err != nil {
+			t.Fatal(err)
 		}
-		prev = cur
+		for _, ft := range text {
+			if ft.style.font == fontGoudy {
+				return ft.style
+			}
+		}
+		t.Fatal("no title")
+		return fieldStyle{}
 	}
-	if runs != 8 {
-		t.Errorf("%d rays, want 8", runs)
+	for name, c := range map[string]Card{
+		"transform front": dfcDelverFront, "transform back": dfcDelverBack,
+		"modal front": mdfcShatterskullFront, "modal back": mdfcEsikaBack,
+		"saga front": sagaFableFront, "saga back": sagaFableBack,
+	} {
+		t.Run(name, func(t *testing.T) {
+			single := c
+			single.Face = Face{}
+			if got, want := titleStyle(c).box, titleStyle(single).box; got != want {
+				t.Errorf("title box %+v, single-faced %+v", got, want)
+			}
+		})
 	}
-	// Width of a ray at r: share of the circle times the circumference / 8.
-	if w := inRay / n * 2 * math.Pi * r / 8; w < 0.1*s {
-		t.Errorf("ray width %.1f px is thinner than %.1f", w, 0.1*s)
+	if titleStyle(dfcDelverFront).box != titleBox {
+		t.Errorf("DFC title box is not titleBox")
 	}
 }
 
-func TestMarkerStyle(t *testing.T) {
-	tests := []struct {
-		face Face
-		want markerStyle
-	}{
-		{Face{}, markerNone},
-		{Face{Kind: FaceTransform}, markerINR},
-		{Face{Kind: FaceTransform, Back: true}, markerINR},
-		{Face{Kind: FaceTransform, DayNight: true}, markerDayNight},
-		{Face{Kind: FaceModal, OtherTypeLine: "Land"}, markerINR},
+// Single-faced cards draw no marker.
+func TestNoMarkerOnSingleFaced(t *testing.T) {
+	c := dfcDelverFront
+	c.Face = Face{}
+	img, err := New().Render(c, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, tc := range tests {
-		if got := tc.face.markerStyle(); got != tc.want {
-			t.Errorf("%+v: style %v, want %v", tc.face, got, tc.want)
+	if _, _, _, ok := markerFillBox(img, 0); ok {
+		t.Error("single-faced card has a marker")
+	}
+}
+
+// A DFC back with a mana cost keeps the same title gap to the cost as a single-faced card.
+func TestFaceTitleGapSameAsSingle(t *testing.T) {
+	c := dfcDelverBack
+	c.ManaCost = "{4}{W}{W}"
+	c.Name = "A Very Long Transforming Back Face Name"
+	single := c
+	single.Face = Face{}
+	r1, l1 := titleRightEdge(t, c)
+	r2, l2 := titleRightEdge(t, single)
+	if r1 != r2 || l1 != l2 {
+		t.Errorf("face title right %.2f / cost %.2f, single-faced %.2f / %.2f", r1, l1, r2, l2)
+	}
+}
+
+func TestMarkerPolygonConvexAndInset(t *testing.T) {
+	p := (Face{Kind: FaceTransform}).markerShape(100, 100, cardPxW)
+	in := insetConvex(p, 2)
+	for i := range p {
+		// Each inset vertex lies inside the outer polygon and the polygon shrank.
+		if !pwInside(p, in[i].x, in[i].y) {
+			t.Errorf("inset vertex %d %+v outside the outer polygon", i, in[i])
 		}
+	}
+	// Up triangle: the tip is the topmost point, the base the bottom one.
+	if p[0].y >= p[4].y {
+		t.Errorf("tip y %.1f is not above the base y %.1f", p[0].y, p[4].y)
+	}
+	b := (Face{Kind: FaceTransform, Back: true}).markerShape(100, 100, cardPxW)
+	if b[0].y <= b[4].y {
+		t.Errorf("back tip y %.1f is not below the base y %.1f", b[0].y, b[4].y)
 	}
 }
 
@@ -156,9 +246,6 @@ func TestFaceValidation(t *testing.T) {
 		{"zero", Face{}, true},
 		{"transform front", Face{Kind: FaceTransform}, true},
 		{"transform back", Face{Kind: FaceTransform, Back: true}, true},
-		{"day/night", Face{Kind: FaceTransform, DayNight: true}, true},
-		{"day/night modal", Face{Kind: FaceModal, DayNight: true, OtherTypeLine: "Land"}, false},
-		{"day/night single-faced", Face{DayNight: true}, false},
 		{"modal", Face{Kind: FaceModal, OtherTypeLine: "Land"}, true},
 		{"modal without other type", Face{Kind: FaceModal}, false},
 		{"back without kind", Face{Back: true}, false},

@@ -163,7 +163,7 @@ func TestSagaReminderDFCFaceClearsBanner(t *testing.T) {
 // Title gap edge cases.
 
 func TestTitleGapWidestCostLongestName(t *testing.T) {
-	gap := inrGap * cardPxW
+	gap := titleCostGap * cardPxW
 	for _, kind := range []struct {
 		name string
 		face Face
@@ -203,7 +203,7 @@ func TestTitleGapPlaneswalkerLongName(t *testing.T) {
 		OracleText: "+1: Draw a card.\n\u22123: Destroy target creature.\n\u22128: Win the game.", Artist: "A",
 	}
 	right, costLeft := titleRightEdge(t, c)
-	if gap := inrGap * cardPxW; right > costLeft-gap+1e-6 {
+	if gap := titleCostGap * cardPxW; right > costLeft-gap+1e-6 {
 		t.Errorf("gap %.1f < %.1f", costLeft-right, gap)
 	}
 	if _, err := Render(c, syntheticArt()); err != nil {
@@ -219,7 +219,7 @@ func TestTitleGapSplitHalf(t *testing.T) {
 		TypeLine: "Instant", OracleText: "Draw a card.", Colors: []string{"W", "U", "B", "R", "G"}, Artist: "A",
 	}
 	right, costLeft := titleRightEdge(t, half)
-	if gap := inrGap * cardPxW; right > costLeft-gap+1e-6 {
+	if gap := titleCostGap * cardPxW; right > costLeft-gap+1e-6 {
 		t.Errorf("half: gap %.1f < %.1f", costLeft-right, gap)
 	}
 	other := half

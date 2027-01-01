@@ -91,7 +91,7 @@ stamped printings is pinned rows (CSV, Moxfield `(PXLN) 46s`).
 | `color_identity` | used for land frames (`Adarkar Wastes`: `["U","W"]`) |
 | `produced_mana` | mana a land can add (alternative signal for land colors) |
 | `artist` | `Illus. <artist>` line |
-| `keywords` | card-level keyword list; used for `Aftermath` (split cards fail) and `Daybound`/`Nightbound` (werewolf markers) |
+| `keywords` | card-level keyword list; used for `Aftermath` (split cards fail) |
 | `border_color` | `black`, `borderless`, ...; card-level (no per-face value). `borderless` creature sagas get no top trim of their `art_crop` |
 | `layout` | which layouts the renderer supports (see below) |
 | `image_uris.art_crop` | fallback artwork when the user has none |

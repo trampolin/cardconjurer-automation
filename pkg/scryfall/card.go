@@ -302,7 +302,6 @@ func ToRenderFaces(c Card) ([]render.Card, error) {
 		kind = render.FaceModal
 	}
 	faces := make([]render.Card, 0, 2)
-	dayNight := isDayNight(c)
 	for i, f := range c.CardFaces {
 		if w := unsupportedFaceWord(f.TypeLine); w != "" {
 			return nil, fmt.Errorf("%w: face %q of card %q (%s %s, layout %q) is a %s (type line %q)",
@@ -312,7 +311,7 @@ func ToRenderFaces(c Card) ([]render.Card, error) {
 		if artist == "" {
 			artist = c.Artist
 		}
-		face := render.Face{Kind: kind, Back: i == 1, DayNight: kind == render.FaceTransform && dayNight}
+		face := render.Face{Kind: kind, Back: i == 1}
 		if kind == render.FaceModal {
 			other := c.CardFaces[1-i]
 			face.OtherTypeLine, face.OtherManaCost = other.TypeLine, other.ManaCost
@@ -333,22 +332,6 @@ func ToRenderFaces(c Card) ([]render.Card, error) {
 		})
 	}
 	return faces, nil
-}
-
-// isDayNight reports whether a transform card is a werewolf: a face has the Werewolf
-// subtype (a word after the em dash of its type line) or the card has the Daybound or
-// Nightbound keyword.
-func isDayNight(c Card) bool {
-	if slices.Contains(c.Keywords, "Daybound") || slices.Contains(c.Keywords, "Nightbound") {
-		return true
-	}
-	for _, f := range c.CardFaces {
-		_, sub, ok := strings.Cut(f.TypeLine, "\u2014")
-		if ok && slices.Contains(strings.Fields(sub), "Werewolf") {
-			return true
-		}
-	}
-	return false
 }
 
 // unsupportedFaceWord returns the first unsupported word found as a whole word in

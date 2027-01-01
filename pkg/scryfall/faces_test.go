@@ -115,41 +115,13 @@ func TestToRenderFaces(t *testing.T) {
 }
 
 func TestToRenderFacesFaceData(t *testing.T) {
-	werewolf := delverFixture()
-	werewolf.CardFaces[0].TypeLine = "Creature — Human Werewolf"
-	daybound := delverFixture()
-	daybound.Keywords = []string{"Transform", "Daybound"}
-	nightbound := delverFixture()
-	nightbound.Keywords = []string{"Nightbound"}
-	keywordsOnly := delverFixture()
-	keywordsOnly.Keywords = []string{"Transform", "Trample"}
-	// "Werewolf" before the dash is not a subtype.
-	notSub := delverFixture()
-	notSub.CardFaces[0].TypeLine = "Werewolf Creature"
-	modal := shatterskullFixture()
-	modal.Keywords = []string{"Daybound"}
-	// "Werewolf" only in rules text or the name is not a subtype.
-	inText := delverFixture()
-	inText.CardFaces[0].OracleText = "Target Werewolf gets +1/+1. Daybound"
-	inText.CardFaces[1].Name = "Werewolf Aberration"
-	// The subtype is found on the back face too.
-	backOnly := delverFixture()
-	backOnly.CardFaces[1].TypeLine = "Creature \u2014 Werewolf"
-
 	tests := []struct {
-		name     string
-		card     Card
-		dayNight bool
+		name string
+		card Card
+		kind render.FaceKind
 	}{
-		{"werewolf subtype", werewolf, true},
-		{"daybound keyword", daybound, true},
-		{"nightbound keyword", nightbound, true},
-		{"other keywords", keywordsOnly, false},
-		{"werewolf outside the subtypes", notSub, false},
-		{"plain transform", delverFixture(), false},
-		{"modal never day/night", modal, false},
-		{"werewolf only in rules text or name", inText, false},
-		{"werewolf subtype on the back only", backOnly, true},
+		{"transform", delverFixture(), render.FaceTransform},
+		{"modal", shatterskullFixture(), render.FaceModal},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -158,8 +130,8 @@ func TestToRenderFacesFaceData(t *testing.T) {
 				t.Fatal(err)
 			}
 			for i, f := range got {
-				if f.Face.DayNight != tc.dayNight || f.Face.Back != (i == 1) {
-					t.Errorf("face %d = %+v, want DayNight %v", i, f.Face, tc.dayNight)
+				if f.Face.Kind != tc.kind || f.Face.Back != (i == 1) {
+					t.Errorf("face %d = %+v, want kind %v, back %v", i, f.Face, tc.kind, i == 1)
 				}
 			}
 		})

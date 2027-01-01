@@ -228,7 +228,7 @@ func TestRenderSagaOnBackOfTransform(t *testing.T) {
 			t.Fatalf("%s: %v", c.Name, err)
 		}
 	}
-	// The back marker (pointing down, right end of the title bar) must change the image.
+	// The back marker (pointing down, left of the title, pointing down) must change the image.
 	noMarker := back
 	noMarker.Face = Face{}
 	a, _ := Render(back, nil)
