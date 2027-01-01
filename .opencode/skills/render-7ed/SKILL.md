@@ -1,6 +1,6 @@
 ---
 name: render-7ed
-description: Native Go renderer for Magic cards in the 7th edition frame (pkg/render) - Card model, Render API and options, frame selection ported from CardConjurer's Seventh pack, layout values, rich text (mana symbols, reminder and flavor italics, shrink to fit), basic land glyph, planeswalkers (ability blocks, vintage vector loyalty shields, starting loyalty, spacing modes), double-faced cards (render.Face, INR retro markers, day/night, MDFC hint line), split cards (Card.Halves, WithSplitArt, rotated halves), embedded assets, MPC bleed, golden image tests and the visual review loop. Use when changing, testing or reviewing pkg/render, adding a card layout, mapping Scryfall data to render.Card, or judging rendered cards.
+description: Native Go renderer for Magic cards in the 7th edition frame (pkg/render) - Card model, Render API and options, frame selection ported from CardConjurer's Seventh pack, layout values, rich text (mana symbols, reminder and flavor italics, shrink to fit, title gap to the mana cost), basic land glyph, planeswalkers (ability blocks, vintage vector loyalty shields, starting loyalty, spacing modes), double-faced cards (render.Face, INR retro markers, day/night, MDFC hint line), split cards (Card.Halves, WithSplitArt, rotated halves), sagas (retro saga frame, hexagon chapter markers, chapter parsing, reminder vs banner, generated artifact/colorless saga frames), embedded assets, MPC bleed, golden image tests and the visual review loop. Use when changing, testing or reviewing pkg/render, adding a card layout, mapping Scryfall data to render.Card, or judging rendered cards.
 ---
 
 # 7th edition renderer (`pkg/render`)
@@ -12,9 +12,11 @@ Design, user decisions and phases: `docs/design-renderer.md`. Open issues:
 (`cardFrameProperties` 577-755, `autoSeventhEditionFrame` ~1465,
 `makeSeventhEditionFrameByLetter` ~2929, `writeText` 3368-~3943, Scryfall import
 ~4772-4930), `packPlaneswalkerSeventh.js` and `versionPlaneswalker.js` (planeswalker
-text boxes and CardConjurer's shield geometry). Reference scans (not embedded):
-`pkg/render/assets/examples/` (`7ed-328-forest.webp`, `inr-457-delver-of-secrets.webp`,
-`inr-457-insectile-aberration.webp`, `apc-128-fire.webp`).
+text boxes and CardConjurer's shield geometry), `packOldSaga.js` and `versionSaga.js`
+(retro saga bounds, chapter marker and divider geometry). Reference scans (not
+embedded): `pkg/render/assets/examples/` (`7ed-328-forest.webp`,
+`inr-457-delver-of-secrets.webp`, `inr-457-insectile-aberration.webp`,
+`apc-128-fire.webp`, `dom-21-history-of-benalia.png`).
 
 Priority set by the user: a good-looking 7th edition card, not pixel parity with
 CardConjurer. Visual decisions are the user's; offer comparison goldens.
@@ -33,26 +35,31 @@ img, err := render.Render(card, art)     // shared default renderer
   `ColorIdentity` (used for land frames), `Artist`, `BottomLine` (empty =
   `DefaultBottomLine` "Proxy - not for sale"), `Face` (double-faced cards, zero value
   = single-faced), `Halves` (split cards, see below). Values follow Scryfall's wording.
+  Sagas need no extra field: they are detected from the type line (`IsSaga`).
 - Scryfall mapping: `pkg/scryfall.ToRenderFaces(card)` returns one `render.Card` for
-  `normal` and `split` (split: one card carrying both halves) and two (front, back) for
-  `transform` and `modal_dfc`; every other layout fails with `ErrUnsupported`.
-  `ToRenderCard` is the `normal`-only mapping it uses. Loyalty is mapped.
-- `art` may be nil (art box filled dark gray). Art is cover-fit and centered. For split
-  cards `art` must be nil (`ErrInvalidCard` otherwise); their art comes from
-  `WithSplitArt`.
+  `normal`, `saga` and `split` (split: one card carrying both halves) and two (front,
+  back) for `transform` and `modal_dfc`; every other layout fails with
+  `ErrUnsupported`. `ToRenderCard` is the single-face mapping (`normal` and `saga`) it
+  uses. Loyalty is mapped.
+- `art` may be nil (art box filled dark gray). Art is cover-fit and centered (sagas:
+  into the tall saga art box). For split cards `art` must be nil (`ErrInvalidCard`
+  otherwise); their art comes from `WithSplitArt`.
 - Options: `WithoutBottomLine()`, `WithArtFill(color)` (nil ignored),
   `WithDarkTextOnWhite()` (black title/type/P/T/artist/bottom, no shadow, only frame
-  letter `w`, not lands), `WithModernTapSymbol()` (default `{T}` is the old-style
-  `symbols/oldtap.svg`), `WithSplitArt(first, second)` (art per split half, nil = art
-  fill; ignored for other cards). Nil options are skipped.
+  letter `w`, not lands; also on the white saga frame), `WithModernTapSymbol()`
+  (default `{T}` is the old-style `symbols/oldtap.svg`), `WithSplitArt(first, second)`
+  (art per split half, nil = art fill; ignored for other cards). Nil options are
+  skipped.
 - Errors (wrapped, check with `errors.Is`): `ErrUnsupported` (unknown symbol or
   color, split cost with ` // ` on a single card, split card with 3+ halves),
-  `ErrInvalidCard` (no name or type line, inconsistent `Face` data, split misuse),
-  `ErrTextOverflow` (field does not fit at the smallest size; in practice only
-  one-line fields such as the title, rules text shrinks down to 8 px, backlog #77).
-  Never panic.
-- `Render` adds the bleed; the unexported `renderCard` draws one normal card at
-  1500 x 2100 without bleed (used for normal cards and for each split half).
+  `ErrInvalidCard` (no name or type line, inconsistent `Face` data, split misuse, saga
+  Oracle text without a chapter line), `ErrTextOverflow` (field does not fit at the
+  smallest size; in practice only one-line fields such as the title, rules text
+  shrinks down to 8 px, backlog #77; sagas also when reminder plus chapters cannot
+  fit). Never panic.
+- `Render` adds the bleed; the unexported `renderCard` draws one card at 1500 x 2100
+  without bleed (used for normal cards and for each split half) and hands saga type
+  lines to `renderSaga`.
 
 ## Output geometry
 
@@ -80,6 +87,8 @@ Port of `cardFrameProperties` with `style == 'Seventh'`:
   0 or 3+ colors -> `l`.
 - Layers bottom to top: border, trim, frame, rules, rules-right, pinline, each masked
   by an SVG from `assets/frames/*.svg` (even-odd rasterized per contour with XOR).
+- Saga type lines are delegated to `selectSagaFrame` (see "Sagas"): one full-card PNG,
+  no layers or masks.
 
 ## Text (`richtext.go`, `layout.go`, `draw.go`)
 
@@ -94,13 +103,23 @@ Port of `cardFrameProperties` with `style == 'Seventh'`:
 - Reminder text in parentheses and the flavor text are italic; an unclosed `(` is not
   italicized; `*` in flavor toggles italics. Ability-word prefixes before ` — ` are
   italic with a small exemption list, also flavor words on modal bullet lines
-  (`• Archery — ...`); bullet, em dash and mode text stay roman.
+  (`• Archery — ...`) and saga chapter names (`V — Ultimate End — ...`); bullet, em
+  dash and mode text stay roman.
 - Rules box: paragraph gap 0.35 x size, flavor after a blank line pulled up 30/2814;
   greedy wrap, shrink 1 px at a time until it fits; vertically centered.
+- Known wrap issue (backlog #79): the wrap may break between a word and an adjacent
+  mana symbol (`“{T}: Add {C}.”` leaves `“` at a line end), in all rules text.
+  Skipped regression test `TestWrapKeepsOpeningQuoteWithSymbol`.
 - One-line fields (title, mana cost, type, P/T, artist, bottom) never wrap, they
   shrink to their width. Title, type, P/T, artist and bottom line are white with a
   plain offset shadow, no blur (black without shadow under `WithDarkTextOnWhite`);
-  the mana cost is symbols only, without shadow. P/T only when both values are set.
+  the mana cost is symbols only, without shadow. P/T only when both values are
+  non-blank (`hasPT`, trimmed).
+- Title gap (all cards, `limitTitle` in `dfcmarker.go`): the title box ends `inrGap`
+  (0.012 W) left of the mana cost's left edge (cost width measured at full `manaSize`
+  incl. symbol spacing, as drawn) or of the DFC back marker; a long title then shrinks.
+  The limited title is never narrower than `titleMinW` (0.2 W). No cost and no marker:
+  box unchanged.
 - MPlantin has a U+2212 (minus sign) glyph entry that draws nothing: draw the en dash
   instead (`pwCostText`, `substMinus`).
 
@@ -161,7 +180,8 @@ cards (e.g. Jace, Vryn's Prodigy // Jace, Telepath Unbound). Decisions and histo
   `rules` layer), taken around (0.5 W, 1560/2100 H) and moved with each shield,
   multiplied by 0.92. Edges: 4.5 px black outline, 6 px raised bevel (white top/left
   alpha 0.70, black bottom/right alpha 0.65), drop shadow 4 px down/right at alpha
-  0.35. No colon, no gloss.
+  0.35. No colon, no gloss. The same code draws the saga chapter hexagons
+  (`pwShapeHex`, `drawShieldScaled`).
 - Numbers on shields: MPlantin, black, no shadow, on every frame and also under
   `WithDarkTextOnWhite`; centered by ink bounds (`font.BoundString`) on the face
   center (shifted 0.06 x height towards the flat side of `+`/`−`); size 0.030 H for
@@ -182,9 +202,11 @@ cards (e.g. Jace, Vryn's Prodigy // Jace, Telepath Unbound). Decisions and histo
 
 ## Double-faced cards (`card.go` `Face`, `dfcmarker.go`, `mdfchint.go`)
 
-Scryfall layouts `transform` and `modal_dfc`. Each face is rendered as its own normal
-card (own name, cost, type, text, flavor, P/T, loyalty, colors, artist; card-level
-color identity for land faces); the pipeline writes two PNGs. Decisions:
+Scryfall layouts `transform` and `modal_dfc`. Each face is rendered as its own card
+(own name, cost, type, text, flavor, P/T, loyalty, colors, artist; card-level color
+identity for land faces): a normal 7th edition card, a planeswalker, or a saga (a face
+with the `Saga` subtype goes to `renderSaga`, e.g. Fable of the Mirror-Breaker front,
+the praetors' backs). The pipeline writes two PNGs. Decisions:
 `docs/design-renderer.md`, "Double-faced cards". No color indicator (user decision).
 
 - `render.Face{Kind, Back, DayNight, OtherTypeLine, OtherManaCost}`. `Kind` is
@@ -192,10 +214,10 @@ color identity for land faces); the pipeline writes two PNGs. Decisions:
   returns `ErrInvalidCard` for face data on `FaceNone`, `DayNight` on a modal face, a
   modal face without `OtherTypeLine`, or an unknown kind.
 - Mapping (`pkg/scryfall.ToRenderFaces`): front = `card_faces[0]`, back =
-  `card_faces[1]`; a face whose type line has `Battle`, `Saga`, `Class` or `Case` fails
-  the whole card with `ErrUnsupported`. `DayNight` is set for werewolves only
-  (`isDayNight`: a face with the `Werewolf` subtype or the `Daybound`/`Nightbound`
-  keyword; older sun/moon cards get the triangle, backlog #73).
+  `card_faces[1]`; a face whose type line has `Battle`, `Class` or `Case`
+  (`unsupportedFaceWords`) fails the whole card with `ErrUnsupported`. `DayNight` is
+  set for werewolves only (`isDayNight`: a face with the `Werewolf` subtype or the
+  `Daybound`/`Nightbound` keyword; older sun/moon cards get the triangle, backlog #73).
 - Markers (always on, INR retro style: light grey fill `#c8c8cc`, thin dark outline
   `#2a2a2e`), reference `assets/examples/inr-457-*.webp`:
   - Transform front: small triangle (0.033 W x 0.021 H) pointing up, directly left of
@@ -207,10 +229,12 @@ color identity for land faces); the pipeline writes two PNGs. Decisions:
     thick rays.
   - Modal: equilateral triangle with the same visual weight, pointing right on the
     front and left on the back, left of the title.
+  - Saga faces: same markers, moved down to the saga title (`drawFaceMarkerDY`).
 - MDFC hint line (`FaceModal` only, always on): at the bottom of the rules box a thin
   divider, below it the other face's type line in italic MPlantin (0.028 H) and its
   mana cost right-aligned (symbols 0.78 x 0.034 H). The rules text area ends
-  `hintZoneH + hintTextGap` above the rules box bottom.
+  `hintZoneH + hintTextGap` above the rules box bottom. Modal saga faces have no hint
+  line (no rules box for it; backlog #81).
 
 ## Split cards (`split.go`)
 
@@ -246,17 +270,95 @@ and Rooms. Aftermath (card keyword `Aftermath`) and 3+ halves fail with
   upright image, first half's art left, second right; live-checked on Fire // Ice, no
   seam, `splitArtCenterTrim` = 0, backlog #78).
 
+## Sagas (`saga.go`)
+
+Scryfall layout `saga` (incl. `Read ahead` and lands such as Urza's Saga), Saga faces
+of `transform`/`modal_dfc` cards, and creature sagas (Final Fantasy summons, with P/T).
+No saga was printed in the 1993/1997 frame, so the look is a port of CardConjurer's
+retro saga (`packOldSaga.js` + `versionSaga.js`). Decisions and history:
+`docs/design-renderer.md`, "Sagas"; reference scan
+`assets/examples/dom-21-history-of-benalia.png` (hexagon markers).
+
+- Detection: `IsSaga(typeLine)` (exported, shared with `pkg/scryfall`) - the word
+  `Saga` among the words after the em dash (`Enchantment — Saga`,
+  `Enchantment Creature — Saga Knight`, `Enchantment Land — Urza's Saga`). Only the
+  em dash separates, no ` - ` fallback (Scryfall always sends U+2014).
+- Frame (`selectSagaFrame`): one full-card PNG `assets/frames/saga/<x>.png`, drawn over
+  the art (transparent art window), no masks. Land type line -> `l` (from the color
+  identity), 1 color -> that letter, 2+ -> `m` (no two-color split), colorless
+  non-land -> `a` if `Artifact` is among the card types before the em dash
+  (`isArtifact`), else `c`. `a.png` and `c.png` are generated (see below); the others
+  are CardConjurer's `img/frames/old/saga/*.png`.
+- Geometry (fractions, from `packOldSaga.js`): art `sagaArtBox` x 0.5334, y 0.1091,
+  w 0.3734, h 0.722 (portrait; cover-fit); title y `sagaTitleY` 0.0505; mana cost y
+  0.0562 (`sagaManaBox`); type line `sagaTypeBox` y 0.8391; reminder box
+  `sagaReminderBox` x 0.1, y 0.1043, w 0.3667, h 0.1772, size 0.0281; chapter text
+  `sagaChapterX` 0.1447, `sagaChapterW` 0.32, from `sagaChapterTop` 0.2896 to
+  `sagaChapterBottom` 0.825, size `sagaSize` 0.0305; divider x 0.1114, w 0.3727,
+  thickness 0.0029 H, color `#302a22` alpha 0x90. Artist and bottom lines are the
+  normal ones.
+- Parsing (`parseSagaText`): a chapter line is roman numerals I-X separated by commas,
+  an em dash, then text (`sagaChapterRe`); invalid numerals (`IIII`) make the line a
+  plain line. Numerals come from the text, not from counting: `I, III —` and `II, IV —`
+  (Blink) or `I, II, III, IV, V, VI —` (Long List of the Ents) work. Lines before the
+  first chapter are the reminder (lore counter reminder, `Read ahead ...`, additional
+  costs such as Greatest Show in the Multiverse). A `•` line directly after a chapter
+  belongs to that chapter. Other lines after the first chapter are "extra" (keyword
+  lines like `Flying`, `Indestructible`) and are drawn with the reminder, after it.
+  Flavor text becomes a last block without markers. No chapter line ->
+  `ErrInvalidCard`.
+- Reminder placement (`sagaSolve`, user decision): the reminder block (reminder +
+  extra lines) shrinks to at most `sagaReminderMinScale` (0.8) of its size. It stays
+  in the wide column (x 0.1, w 0.3667) only when the whole block, centered in the box,
+  ends above `sagaBannerFreeY` (0.2667 H, where the banner's curved top reaches the
+  column; measured from the frames in `sagabanner_test.go`). Otherwise the whole block
+  moves to the chapter column (x 0.1447, w 0.32), never a line-wise indent. If it still
+  overflows the box it grows downward and the chapter area starts `sagaReminderGap`
+  below it.
+- Chapters: one shared font size shrinks 1 px at a time; at each size the markers are
+  tried at scale 1.0 down to `sagaMinMarkerSc` (0.75) in 0.05 steps before the text
+  shrinks. A block is its text height plus `sagaTextGap` (0.5 x size) clear space to
+  the dividers above and below, or its marker stack (`n x sagaMarkerStep 0.0716 H x
+  scale`) if taller. The free space of the chapter area is shared equally, so blocks
+  fill the column down to 0.825 (cards with 2-3 blocks get air, as on the printed
+  History of Benalia). A divider above every block, including the first.
+- Chapter markers: pointy-top hexagons (`pwShapeHex`) in the planeswalker shield
+  style, 0.0787 W x 0.0629 H from x 0.05, one per numeral, stacked 0.0716 H apart and
+  centered on their block; numeral in MPlantin, black, 0.0324 H x scale, centered by
+  ink bounds. Fill: a patch of the saga frame's own text box (`sagaShieldTex`, cached
+  per frame stem in `assets.sagaTex`, moved to where `drawShield` samples).
+- Creature sagas: P/T at the normal 7th edition P/T box (no P/T box in the saga
+  frames); artist and bottom lines narrowed to end left of it (`sagaFooterBox`).
+- DFC markers: as on normal faces, lowered by the title y difference
+  (`drawFaceMarkerDY`). The title gap (`limitTitle`) applies as on every card.
+- Generated artifact/colorless saga frames: `sagaframe_gen_test.go`
+  (`TestGenerateSagaFrames`) composes `a.png`/`c.png` from the normal 7ED `a`/`c`
+  frames (stone, rules box texture rotated 90 degrees and scaled) and the structure
+  of the existing saga frames (outlines drawn last from the sources, bevel profiles,
+  banner recolored from `saga/l` with soft coverage). It runs only with
+  `-sagaframes` (default dir `os.TempDir()/sagaframes`) or `-sagaframes-out=<dir>`,
+  and asserts: no ghost line in the bottom stone (row luma), solid outlines (0
+  violations, no gaps), no tinted fringe or pink pixels, a smooth gold seam, outline
+  weight like `saga/w`, and a match with the embedded frames (±1 per channel, at most
+  0.01% of pixels differ; arm64 vs amd64 float rounding). Agents write the output only
+  to a temp dir; the user copies approved frames into `assets/frames/saga/`.
+- Scryfall art: creature saga `art_crop`s contain printed text strips; the pipeline
+  trims them (`pkg/scryfall.CreatureSagaArt`, see the `scryfall-api` skill). The
+  renderer itself never trims art.
+
 ## Assets (`assets.go`)
 
 - `//go:embed assets/frames assets/fonts assets/symbols` (whole directories, incl.
-  subdirectories). Assets are provided by the user and read-only for agents.
-  `assets/examples/` holds reference scans; it is not embedded.
+  subdirectories such as `frames/saga/`). Assets are provided by the user and
+  read-only for agents. `assets/examples/` holds reference scans; it is not embedded.
 - Caches: generic `onceCache` with per-key `sync.Once` (errors cached on purpose,
   inputs are embedded). Fonts parsed once per Renderer; font faces are per render
-  (not concurrency safe). Symbol and glyph caches keyed by (file, w, h).
+  (not concurrency safe). Symbol and glyph caches keyed by (file, w, h). Saga marker
+  textures (`sagaTex`) keyed by frame stem, shared read-only.
 - SVGs via `oksvg` + `rasterx` (pinned 2022 versions). Known oksvg quirks with
   workarounds: even-odd fill ignored (per-contour XOR), implicit repeated arc commands
   (`explicitArcs`), omitted fill-rule treated as even-odd; use `IgnoreErrorMode`.
+- The saga frames add about 10 MB to the binary.
 
 ## Tests
 
@@ -271,28 +373,43 @@ and Rooms. Aftermath (card keyword `Aftermath`) and 3+ halves fail with
   Esika, Valki (modal) - goldens `dfc-*-front/back`, `mdfc-*-front/back`.
 - `splitFixtures` (`split_test.go`): Fire // Ice, Armed // Dangerous, Bottomless Pool //
   Locker Room - goldens `split-*`; split goldens pass nil `art` and `WithSplitArt`.
+- `sagaFixtures` (`saga_fixtures_test.go`, real Scryfall text): History of Benalia
+  (plus `-dark`), The Flux (VI), Long List of the Ents (six markers), Blink (gold,
+  non-contiguous), Urza's Saga (land), The Elder Dragon War (Read ahead), Summon:
+  Knights of Round (creature saga, V), Greatest Show in the Multiverse (artifact
+  frame, long additional-cost line), Summon: Bahamut (colorless frame, creature),
+  Fable of the Mirror-Breaker front/back - goldens `saga-*`, `dfc-fable-*`. Saga
+  goldens use the portrait synthetic art `portraitArt()` (320 x 760); the Fable back
+  uses the landscape art.
 - Topic tests: `planeswalker_test.go`, `planeswalker_edge_test.go`,
   `pwshield_edge_test.go`, `pwshield_gaps_test.go`, `pwminblock_test.go`;
   `dfcmarker_test.go`, `dfcmarker_edge_test.go`, `mdfchint_test.go`,
   `mdfchint_edge_test.go`; `split_test.go` (colors, layout, rotation, misuse, bottom
-  line, option regions), `split_edge_test.go` (tester edge cases, concurrency).
+  line, option regions), `split_edge_test.go` (tester edge cases, concurrency);
+  `saga_test.go`, `saga_edge_test.go`, `saga_fix_test.go`, `saga_round_edge_test.go`
+  (parsing, frames, solver, markers, DFC faces, concurrency), `sagabanner_test.go`
+  (banner boundary, reminder column), `titlegap_test.go`; shared helpers in
+  `testhelpers_test.go`; the opt-in frame generator `sagaframe_gen_test.go`.
 - Goldens: `testdata/golden/<name>.png`, stored at half resolution (822 x 1122,
   exact 2x2 box average). Compare: per-channel tolerance 8, at most 0.05% differing
   pixels. Synthetic art (gradient, 100 px grid, red border, diagonal) shows cropping.
 - Regenerate only when the output is meant to change:
   `go test ./pkg/render -run TestGolden -update` (narrow with
-  `-run TestGolden/<prefix>` when only new goldens are added; the flag goes outside
-  the `-run` string). Before that, run `go test ./pkg/render -run TestGolden` and
-  confirm only the expected goldens fail; afterwards read every changed golden with
-  the Read tool and report which changed and why. An unexpected change means stop.
+  `-run TestGolden/<prefix>` when only new goldens are added, e.g.
+  `-run 'TestGolden/(saga|dfc-fable)'`; the flag goes outside the `-run` string).
+  Before that, run `go test ./pkg/render -run TestGolden` and confirm only the
+  expected goldens fail; afterwards read every changed golden with the Read tool and
+  report which changed and why. An unexpected change means stop. The Read tool may
+  show a cached image for a path it read before; read the file through an alternate
+  path (e.g. `pkg/render/../render/testdata/golden/<file>.png`) after regenerating.
 - The tester never regenerates goldens. Stale goldens cannot be deleted by agents;
   report them under "Files to delete".
 - Plain `go test ./pkg/render` takes about a minute. Concurrency:
   `go test -race ./pkg/render` takes about 15 minutes; use `-timeout 40m`
   (backlog #67).
 - Unit tests for pure logic (frame choice, tokenizing, wrap/shrink, geometry, basic
-  land and planeswalker detection, ability parsing, face validation, split colors)
-  beside the golden tests; no network.
+  land, planeswalker and saga detection, ability and chapter parsing, face validation,
+  split colors, title gap) beside the golden tests; no network.
 
 ## Adding a layout or feature
 
@@ -304,10 +421,15 @@ and Rooms. Aftermath (card keyword `Aftermath`) and 3+ halves fail with
    modern assets and fonts (e.g. Beleren, glossy icons) were rejected as too modern
    for planeswalkers, so expect the user to want a vintage look. A real old-frame
    scan in `assets/examples/` (provided by the user) is the best reference; split
-   cards needed no new assets (normal frames, rotated).
+   cards needed no new assets (normal frames, rotated). When a frame variant is
+   missing (as the artifact/colorless saga frames were), it can be generated from
+   existing frames by an opt-in test generator that writes to a temp dir; inspect
+   4x zoom crops of outlines and edges (whole-card reads are downscaled and hide
+   1 px defects), add measurable assertions, and let the user copy approved files.
 3. Extend `render.Card` only as needed; unsupported layouts must keep failing with
    `ErrUnsupported` until implemented. Keep existing output pixel-identical.
-4. Add a fixture and golden per new visual case; show the goldens to the user.
+4. Add a fixture and golden per new visual case, with art of the right aspect
+   (portrait for tall art boxes); show the goldens to the user.
 5. For style choices, render comparison goldens through an unexported, test-only
    option (no exported API, no CLI flag) wired into `variantFixtures`, so the losing
    variants and their code can be removed cleanly after the user decides. List the

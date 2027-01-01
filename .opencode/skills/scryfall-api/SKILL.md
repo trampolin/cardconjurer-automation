@@ -1,6 +1,6 @@
 ---
 name: scryfall-api
-description: Scryfall REST API for Magic card data - required headers, hard rate limits, exact printings by set and collector number, batch lookup via /cards/collection, card fields needed to render a card (oracle text, flavor, colors, color identity, artist), art_crop images, double-faced layouts and card_faces, caching and fixtures. Use when resolving or validating decklist printings, building or changing pkg/scryfall, mapping Scryfall data to render.Card, fetching artwork, or adding any code that calls api.scryfall.com.
+description: Scryfall REST API for Magic card data - required headers, hard rate limits, exact printings by set and collector number, batch lookup via /cards/collection, card fields needed to render a card (oracle text, flavor, colors, color identity, artist, border color, keywords), art_crop images incl. split halves and the creature-saga trim, layouts the renderer supports (normal, saga, split, transform, modal_dfc) and card_faces, the versioned on-disk cache and fixtures. Use when resolving or validating decklist printings, building or changing pkg/scryfall, mapping Scryfall data to render.Card, fetching artwork, or adding any code that calls api.scryfall.com.
 ---
 
 # Scryfall API
@@ -44,7 +44,8 @@ Identifier forms for `/cards/collection`: `{"id"}`, `{"mtgo_id"}`, `{"multiverse
 `{"oracle_id"}`, `{"illustration_id"}`, `{"name"}`, `{"name","set"}`,
 `{"set","collector_number"}`. Our CSV has set and collector number, so use that form.
 `data` is not guaranteed to be in request order: match results back by
-`set` + `collector_number` (case-insensitive).
+`set` + `collector_number` (case-insensitive). Scryfall matches collector numbers
+case-sensitively; `Lookup` sends the original casing and retries uppercased on a miss.
 
 ## Card fields for rendering (`render.Card`)
 
@@ -52,14 +53,17 @@ Identifier forms for `/cards/collection`: `{"id"}`, `{"mtgo_id"}`, `{"multiverse
 |---|---|
 | `name` | Title (multi-face: `"Front // Back"`, use the face's `name`) |
 | `mana_cost` | `ManaCost`, e.g. `{3}{W}{W}`; empty string for lands |
-| `type_line` | `TypeLine`, with em dash U+2014 (`Creature — Elf Druid`, `Basic Land — Forest`; Wastes is just `Basic Land`) |
-| `oracle_text` | `OracleText`, current Oracle wording, `\n` between abilities, reminder text in parentheses |
+| `type_line` | `TypeLine`, with em dash U+2014 (`Creature — Elf Druid`, `Basic Land — Forest`; Wastes is just `Basic Land`; sagas `Enchantment — Saga`, `Enchantment Creature — Saga Knight`, `Enchantment Land — Urza's Saga`) |
+| `oracle_text` | `OracleText`, current Oracle wording, `\n` between abilities, reminder text in parentheses; saga chapters as `I, II — ...` lines |
 | `flavor_text` | `FlavorText`, from the printing; absent on many cards |
-| `power`, `toughness` | strings (`*`, `1+*` occur); absent on non-creatures |
+| `power`, `toughness` | strings (`*`, `1+*` occur); absent on non-creatures (creature sagas have them) |
+| `loyalty` | `Loyalty` of planeswalkers (string, e.g. `3`, `X`) |
 | `colors` | card colors in WUBRG letters; empty for lands and colorless |
 | `color_identity` | used for land frames (`Adarkar Wastes`: `["U","W"]`) |
 | `produced_mana` | mana a land can add (alternative signal for land colors) |
 | `artist` | `Illus. <artist>` line |
+| `keywords` | card-level keyword list; used for `Aftermath` (split cards fail) and `Daybound`/`Nightbound` (werewolf markers) |
+| `border_color` | `black`, `borderless`, ...; card-level (no per-face value). `borderless` creature sagas get no top trim of their `art_crop` |
 | `layout` | which layouts the renderer supports (see below) |
 | `image_uris.art_crop` | fallback artwork when the user has none |
 
@@ -68,13 +72,32 @@ Example (7ed 253, verified 2026-12-31): Llanowar Elves, `{G}`,
 miles, ...", 1/1, colors `["G"]`, artist Jerry Tiritilli, layout `normal`,
 frame `1997`.
 
+Saga example (dom 21, verified 2027-01-01): History of Benalia, `{1}{W}{W}`,
+`Enchantment — Saga`, layout `saga`, frame `2015`, Oracle text
+`(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\nI, II — Create a 2/2 white Knight creature token with vigilance.\nIII — Knights you control get +2/+1 until end of turn.`,
+`art_crop` 312 x 752 (portrait).
+
 ## Images
 
-- `image_uris` (single-faced) or `card_faces[i].image_uris` (double-sided layouts):
-  `small`, `normal`, `large` (672 x 936), `png` (745 x 1040), `art_crop`, `border_crop`.
+- `image_uris` (single-faced, also `split` and `saga`) or `card_faces[i].image_uris`
+  (double-sided layouts): `small`, `normal`, `large` (672 x 936), `png` (745 x 1040),
+  `art_crop`, `border_crop`.
 - `art_crop` is a JPEG crop of the art only, only a few hundred pixels wide (size
   varies). It is upscaled into a 600 DPI art box, so it prints soft; prefer the user's
   own artwork and log which cards used the fallback.
+- Split cards: one wide top-level `art_crop` with both halves' art side by side;
+  `scryfall.SplitArtHalves` cuts it in the middle.
+- Sagas: the `art_crop` is portrait (e.g. 312 x 752), matching the tall saga art box.
+- Creature sagas (all are Final Fantasy "Summon" frames, FIN/FIC: 22 `saga` cards and
+  8 transform back faces such as Ifrit, Warden of Inferno): the `art_crop` still
+  contains printed parts - a full-width reminder strip at the top (about 13%) and the
+  type line bar at the bottom (from about 88.7%). `scryfall.CreatureSagaArt(img,
+  borderless)` cuts the top 14% unless `border_color` is `borderless` (those crops have
+  no top strip) and keeps rows up to 87.5%. `IsCreatureSaga(typeLine)` = `Creature`
+  before the em dash plus `render.IsSaga`. The pipeline applies it per face to the
+  Scryfall fallback only, never to custom artwork. Measured on the real crops in
+  `pkg/scryfall/testdata/artcrop/` (fin 36, fin 77, fin 133 back, fic 60, fin 359
+  borderless); re-measure if Scryfall changes its crops.
 - URLs carry a `?<timestamp>` cache buster; strip it for the cache key.
 
 ## Layouts and faces
@@ -83,16 +106,44 @@ frame `1997`.
   `adventure`, `battle`, `reversible_card`, `token`, `double_faced_token`,
   `art_series`, `saga`, `class`, `planar`, ...
 - `card_faces[]`: present for multi-face layouts, each with `name`, `mana_cost`,
-  `type_line`, `oracle_text`, `flavor_text`, `power`, `toughness`, `colors`,
-  `artist` and, for physically double-sided layouts, per-face `image_uris`. Top-level
-  `oracle_text` is then absent and a top-level `mana_cost` may be a combined
-  `A // B` string; read each face.
+  `type_line`, `oracle_text`, `flavor_text`, `power`, `toughness`, `loyalty`,
+  `colors`, `artist` and, for physically double-sided layouts, per-face `image_uris`.
+  Top-level `oracle_text` is then absent and a top-level `mana_cost` may be a combined
+  `A // B` string; read each face. Split faces have no `colors`.
 - **Needs a printed back:** `transform`, `modal_dfc`, `battle`, `reversible_card`,
   `double_faced_token` (`common.IsDoubleFacedLayout`). `meld` back halves are
   separate cards. **Single physical face** despite `//` in the name: `split`, `flip`,
-  `adventure`. Do not infer it from `//` alone.
-- The native renderer currently supports `normal` only (plus basic lands); every other
-  layout must fail clearly with `render.ErrUnsupported` and show up in the summary.
+  `adventure`. `saga` is single-faced. Do not infer it from `//` alone.
+- Saga faces on DFCs: Scryfall reports them as `transform` (Fable of the
+  Mirror-Breaker, the Kamigawa sagas, the praetors' backs, the Avatar legends); the
+  face's type line has the `Saga` subtype.
+- What the renderer supports (`scryfall.ToRenderFaces`):
+  - `normal` (incl. planeswalkers and basic lands) and `saga` -> one `render.Card`
+    (`ToRenderCard`);
+  - `split` with exactly two halves (classic, fuse, Rooms) -> one card with `Halves`;
+    `Aftermath` (keyword) and 3+ faces fail with `render.ErrUnsupported`;
+  - `transform`, `modal_dfc` -> two cards (front, back) with `render.Face`; a face
+    whose type line has `Battle`, `Class` or `Case` fails the whole card;
+  - every other layout fails with `render.ErrUnsupported` and shows up in the summary.
+  Dungeons, attractions and sticker sheets have layout `normal` and currently render
+  as normal cards (backlog #65).
+
+## Cache (`pkg/scryfall/lookup.go`, `client.go`)
+
+- Card JSON: one file per printing under the cache dir
+  (`os.UserCacheDir()/cardconjurer-automation/scryfall` by default), fresh for 7 days
+  (`DefaultCardTTL`), then refetched; an expired entry is served as stale when the
+  refetch fails (offline, 429, 5xx). Images are kept until deleted, keyed by URL
+  without the `?timestamp`.
+- The cache stores our `Card` struct, not Scryfall's raw response, so it is versioned:
+  `{"cc_cache_version": 2, "card": {...}}` (`cacheEntryVersion`; version 2 added
+  `border_color`). Bump the version whenever code starts relying on a newly added
+  `Card` field. Old unversioned entries (a bare `Card`) count as expired (refetched,
+  rewritten as the current version) but are still served as stale when Scryfall is
+  unreachable. Entries of any other version, corrupt files, `card: null` and entries
+  for the wrong printing are plain misses (no stale use). Outdated entries log at
+  Debug, corrupt ones at Warn.
+- Writes are atomic and run under per-key locks.
 
 ## How it fits this project
 
@@ -102,4 +153,6 @@ frame `1997`.
   artwork exists. `not_found` rows are reported with their CSV line.
 - Keep the client behind an interface so unit tests use a fake; record the JSON for
   the renderer fixtures (Llanowar Elves, Serra Angel, Wrath of God, Prodigal Sorcerer,
-  Lightning Helix, Adarkar Wastes, Forest, Island, Wastes) in `testdata/`.
+  Lightning Helix, Adarkar Wastes, Forest, Island, Wastes) in `testdata/`. Saga and
+  DFC fixtures are Go literals in the tests; real creature-saga `art_crop`s live in
+  `testdata/artcrop/` (provided by the user, not modified by agents).
