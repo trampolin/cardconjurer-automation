@@ -196,7 +196,7 @@ func TestToRenderFacesErrors(t *testing.T) {
 		{"case face", cse, true, "Case"},
 		{"one face", one, false, "1 card_faces"},
 		{"three faces", three, false, "3 card_faces"},
-		{"split", Card{Name: "Fire // Ice", Layout: "split", Set: "apc", CollectorNumber: "128"}, true, "split"},
+		{"flip", Card{Name: "Fire // Ice", Layout: "flip", Set: "apc", CollectorNumber: "128"}, true, "flip"},
 		{"adventure", Card{Name: "A // B", Layout: "adventure"}, true, "adventure"},
 		{"meld", Card{Name: "M", Layout: "meld"}, true, "meld"},
 		{"battle layout", Card{Name: "B", Layout: "battle"}, true, "battle"},

@@ -8,6 +8,7 @@ package render
 import (
 	"errors"
 	"fmt"
+	"image"
 	"image/color"
 	"strings"
 )
@@ -51,6 +52,17 @@ type Card struct {
 	// Face describes a face of a double-faced card. The zero value is a normal
 	// single-faced card.
 	Face Face
+	// Halves makes this a split card (Scryfall layout "split", also fuse cards and
+	// Rooms): exactly two halves, the first one drawn at the bottom of the portrait
+	// image and the second one at the top, both turned 90 degrees counter-clockwise. Each
+	// half is a complete small card (own frame from the colors of its mana cost, see
+	// splitHalfColors). Only Halves and BottomLine of the outer card are used (Name only
+	// in error messages); the outer Face must be zero. The bottom line is the outer
+	// BottomLine (a half's own BottomLine is ignored), drawn once, on the second half. A
+	// half's Colors are the fallback when its mana cost has no colored symbol. Halves
+	// must not have Halves or a Face themselves. Render returns ErrInvalidCard if the
+	// art argument is not nil: art comes from WithSplitArt.
+	Halves []Card
 }
 
 // FaceKind is the kind of double-faced card a face belongs to.
@@ -114,6 +126,13 @@ type options struct {
 	artFill         color.Color
 	darkTextOnWhite bool
 	modernTap       bool
+	splitArt        [2]image.Image
+}
+
+// WithSplitArt sets the art of the two halves of a split card (Card.Halves); nil means
+// the art fill color. Ignored for other cards.
+func WithSplitArt(first, second image.Image) Option {
+	return func(o *options) { o.splitArt = [2]image.Image{first, second} }
 }
 
 // Option customizes Render.

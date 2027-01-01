@@ -7,8 +7,10 @@ in a 7th edition frame are user decisions and are not made here.
 
 Supported since 2027-01-01: `transform` and `modal_dfc`, including planeswalker faces;
 decisions in `docs/design-renderer.md`, "Double-faced cards". Faces with a Battle,
-Saga, Class or Case type line still fail. Sections A and C below still describe the
-state before that work where they mention these two layouts.
+Saga, Class or Case type line still fail. Supported since 2027-01-01 as well: `split`
+with two halves side by side (classic, fuse, Rooms; "Split cards" in
+`docs/design-renderer.md`); aftermath and cards with 3+ halves still fail. Sections A
+and C below still describe the state before that work where they mention these layouts.
 
 ## What is supported today
 

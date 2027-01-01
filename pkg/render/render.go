@@ -39,6 +39,32 @@ func (r *Renderer) Render(c Card, art image.Image, opts ...Option) (*image.RGBA,
 			opt(&o)
 		}
 	}
+	var card *image.RGBA
+	var err error
+	if c.Halves != nil {
+		if art != nil {
+			return nil, fmt.Errorf("split card %q: art must be nil, use WithSplitArt: %w", c.Name, ErrInvalidCard)
+		}
+		if c.Face != (Face{}) {
+			return nil, fmt.Errorf("split card %q: face data on the outer card: %w", c.Name, ErrInvalidCard)
+		}
+		card, err = r.renderSplit(c, o)
+	} else {
+		card, err = r.renderCard(c, art, o)
+	}
+	if err != nil {
+		return nil, err
+	}
+	cw, ch := cardPxW, cardPxH
+	bx, by := bleedPx(cw, ch)
+	out := image.NewRGBA(image.Rect(0, 0, cw+2*bx, ch+2*by))
+	draw.Draw(out, out.Bounds(), image.Black, image.Point{}, draw.Src)
+	draw.Draw(out, image.Rect(bx, by, bx+cw, by+ch), card, card.Bounds().Min, draw.Src)
+	return out, nil
+}
+
+// renderCard draws one normal card (cardPxW x cardPxH, no bleed).
+func (r *Renderer) renderCard(c Card, art image.Image, o options) (*image.RGBA, error) {
 	if strings.TrimSpace(c.Name) == "" {
 		return nil, fmt.Errorf("card has no name: %w", ErrInvalidCard)
 	}
@@ -129,11 +155,7 @@ func (r *Renderer) Render(c Card, art image.Image, opts ...Option) (*image.RGBA,
 		}
 	}
 
-	bx, by := bleedPx(cw, ch)
-	out := image.NewRGBA(image.Rect(0, 0, cw+2*bx, ch+2*by))
-	draw.Draw(out, out.Bounds(), image.Black, image.Point{}, draw.Src)
-	draw.Draw(out, image.Rect(bx, by, bx+cw, by+ch), card, card.Bounds().Min, draw.Src)
-	return out, nil
+	return card, nil
 }
 
 // drawBasicSymbol draws the big glyph of a basic land (the mana symbol without its

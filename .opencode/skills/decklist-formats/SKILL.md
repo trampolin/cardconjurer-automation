@@ -1,6 +1,6 @@
 ---
 name: decklist-formats
-description: Decklist input formats for cardconjurer-automation - the implemented 4-column CSV (count,name,set,collector number) with header, BOM, trimming and validation rules, multi-face names with " // ", project and file naming, plus Moxfield and Archidekt text/CSV exports and their unofficial URL APIs. Use when parsing, validating or importing decklists, changing pkg/decklist_parser or pkg/common naming, or building the web UI decklist step.
+description: Decklist input formats for cardconjurer-automation - the implemented 4-column CSV (count,name,set,collector number) with header, BOM, trimming and validation rules, multi-face names with " // ", project and file naming (incl. back faces from Scryfall), plus Moxfield and Archidekt text/CSV exports and their unofficial URL APIs. Use when parsing, validating or importing decklists, changing pkg/decklist_parser or pkg/common naming, or building the web UI decklist step.
 ---
 
 # Decklist formats
@@ -17,46 +17,65 @@ count,name,set,collector
 1,An Offer You Can't Refuse,plst,SNC-51
 1,Artist's Talent,pblb,124p
 1,"Brass's Tunnel-Grinder // Tecutlan, the Searing Rift",lci,135
+1,Fire // Ice,apc,128
 5,Mountain,mh3,307
 ```
 
 | Column | Meaning | Notes |
 |---|---|---|
 | 1 count | copies | integer >= 1 |
-| 2 name | card name | quote if it contains commas; multi-face cards use `Front // Back` |
+| 2 name | card name | quote if it contains commas; multi-face cards use `Front // Back` (naming only the front is fine) |
 | 3 set | set code | case-insensitive (`BRC` and `brc` both occur) |
-| 4 collector number | string | may contain letters, dashes, `★` (`124p`, `SNC-51`) |
+| 4 collector number | string | may contain letters, dashes, `★` (`124p`, `SNC-51`); sent to Scryfall with its original casing |
 
 Rules as implemented:
 - Exactly 4 fields per row (`FieldsPerRecord = 4`); any other count fails the file.
 - A UTF-8 BOM at the start is stripped.
 - Optional header: only the **first** row is skipped, and only if its count is not an
-  integer. A non-integer count later, or a count < 1, fails with file name and line.
+  integer (any header text works, e.g. `count,name,set,collector` or
+  `count,name,set,number`). A non-integer count later, or a count < 1, fails with file
+  name and line.
 - Each face, the set and the collector are trimmed. An empty name, face, set or
   collector fails; so does a set or collector that `common.SanitizeToken` reduces to
   empty (e.g. `-`), because it would produce colliding file names.
 - Faces split on `" // "`: `NameFront` = first face, `NameBack` = the remaining faces
   joined with `" // "` (3+ faces such as `Who // What // When // Where // Why` keep the
   full rest). `Name` keeps the raw column.
+- The printing is looked up on Scryfall by set + collector number, so the name is for
+  display, file names and artwork; Scryfall's data decides what is rendered.
 - Whether a card has a printed back is decided by the Scryfall `layout`
-  (`common.IsDoubleFacedLayout`), not by `//` (split, adventure and flip cards have
-  `//` but one physical face).
+  (`common.IsDoubleFacedLayout`: `transform`, `modal_dfc`, ...), not by `//`. Split,
+  adventure and flip cards have `//` but one physical face; a split row renders one
+  PNG with both halves.
 
 Naming (single source of truth `pkg/common/naming.go`):
 - Project name = `common.SanitizeProjectName(<csv file stem>)`; fallback `project`.
 - `SanitizeName`: lowercase ASCII, diacritics transliterated (`ö` -> `o`, `æ` ->
   `ae`), spaces -> `_`, other punctuation dropped; non-Latin scripts sanitize to empty.
-- `CardStem` = `<name>_<set>_<collector>` (MPC `<id>` stem), `CardFileName` =
-  `<project>_<stem>.png`; back face `CardStemBack` / `CardFileNameBack` (adds `_back`
-  if it would collide with the front).
+- `CardStem` = `<front name>_<set>_<collector>` (MPC `<id>` stem), `CardFileName` =
+  `<project>_<stem>.png`; used for normal cards, DFC fronts and split cards
+  (`Fire // Ice` -> `<project>_fire_apc_128.png`).
+- Back faces of double-faced cards: `CardStemBackFace(card, backName)` /
+  `CardFileNameBackFace(project, card, backName)` with Scryfall's back face name
+  (`card_faces[1].name`, carried as `report.Result.BackName` to `pkg/mpc` and
+  `pkg/api`), so a row naming only the front still gets its back. `_back` is appended
+  if the back stem would equal the front stem. Empty `backName` falls back to the
+  decklist back name. If the decklist back name differs from Scryfall's, Scryfall wins
+  (a warning is logged; an old back file under the CSV name stays orphaned, backlog
+  #72).
+- `CardStemBack` / `CardFileNameBack` (decklist back name) are no longer used in
+  production code (backlog #69).
 - Known gap (backlog #34): `SanitizeToken` drops punctuation, so `12` and `1-2` give
   the same stem.
 
-Artwork lookup (`artwork.Find` in `pkg/artwork`): `<artworks>/<face name>.png` wins;
+Artwork lookup (`artwork.Find` in `pkg/artwork`), per face: the decklist front name
+for single-faced cards, each face name for double-faced cards (from Scryfall), each
+half name for split cards (`Fire.png`, `Ice.png`). `<artworks>/<face name>.png` wins;
 otherwise the single `.png` (any case) whose sanitized stem equals the sanitized face
 name (`sol_ring.png`, `Urza’s Tower.png`); several matches are an error that fails the
 card; non-Latin names need the exact file. Without artwork `pkg/pipeline` falls back to
-Scryfall `art_crop`.
+Scryfall `art_crop` (per face for DFCs; for split cards the left/right half of the
+card's wide `art_crop`).
 
 Edge cases to keep covered by tests: header row, BOM, blank lines, quoted names with
 commas, straight vs typographic apostrophes (`'` vs `’`), non-ASCII names

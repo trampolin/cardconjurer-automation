@@ -321,7 +321,7 @@ func TestSkipExisting(t *testing.T) {
 		{name: "front only, double faced: renders both", skip: true, card: delver, layout: "transform", frontExists: true, want: report.StatusRendered, wantBack: true, wantLookups: 1, wantRenders: 2},
 		{name: "back only, double faced: renders both", skip: true, card: delver, layout: "transform", backExists: true, want: report.StatusRendered, wantBack: true, wantLookups: 1, wantRenders: 2},
 		{name: "nothing exists, double faced", skip: true, card: delver, layout: "transform", want: report.StatusRendered, wantBack: true, wantLookups: 1, wantRenders: 2},
-		{name: "unsupported layout, nothing exists", skip: true, card: delver, layout: "split", want: report.StatusFailed, wantLookups: 1, wantErr: render.ErrUnsupported},
+		{name: "unsupported layout, nothing exists", skip: true, card: delver, layout: "flip", want: report.StatusFailed, wantLookups: 1, wantErr: render.ErrUnsupported},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -381,10 +381,10 @@ func TestLookupFailures(t *testing.T) {
 
 func TestUnsupportedLayoutFails(t *testing.T) {
 	e := newEnv(t, []tcard{angel}, nil)
-	e.src.add(angel, "split")
+	e.src.add(angel, "flip")
 	res := e.run(t, context.Background(), 1)
 	r := status(t, res, angel.front, report.StatusFailed)
-	if !errors.Is(r.Err, render.ErrUnsupported) || !strings.Contains(r.Err.Error(), "split") {
+	if !errors.Is(r.Err, render.ErrUnsupported) || !strings.Contains(r.Err.Error(), "flip") {
 		t.Errorf("err = %v", r.Err)
 	}
 	if len(e.rf.cards) != 0 {

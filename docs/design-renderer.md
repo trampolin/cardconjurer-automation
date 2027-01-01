@@ -27,7 +27,7 @@ golden images.
 | Card data | Scryfall, current Oracle wording. Flavor text and artist from the printing in the decklist (set + collector). |
 | Artwork | Custom artwork from the artworks folder first (current `findArtwork` rules), fallback to Scryfall `art_crop` of the printing. |
 | Set symbol | None for now (maybe a custom set symbol later). |
-| Layouts | Start with normal single-faced cards. Everything else (DFC, split, adventure, planeswalker, saga, battle, ...) fails clearly and comes later, one at a time. Planeswalkers (single-faced) are supported since 2026-12-31, see "Planeswalkers" below. Double-faced cards (`transform`, `modal_dfc`) are supported since 2027-01-01, see "Double-faced cards". |
+| Layouts | Start with normal single-faced cards. Everything else (DFC, split, adventure, planeswalker, saga, battle, ...) fails clearly and comes later, one at a time. Planeswalkers (single-faced) are supported since 2026-12-31, see "Planeswalkers" below. Double-faced cards (`transform`, `modal_dfc`) are supported since 2027-01-01, see "Double-faced cards". Split cards (classic, fuse, Rooms) are supported since 2027-01-01, see "Split cards"; aftermath still fails. |
 | Quality bar | Priority 1 is a good-looking 7th edition card, not pixel parity with CardConjurer. Expect a few iterations. |
 | Order | Renderer first, PDF sheets later. |
 
@@ -94,6 +94,27 @@ Second layout of phase 6. Status: done 2027-01-01 (reviewed twice, three fix rou
 | MDFC marker style (user, 2026-12-31) | Placement and direction unchanged (front pointing right, back pointing left, both left of the title), drawn in the INR style (light grey fill, thin dark outline) as an equal-sided triangle with the same visual weight as the INR up-triangle (the rotated INR triangle looked like a thin sliver). Werewolf sun: slightly larger than the triangle, fewer and thicker rays, so it reads as a sun at print size. |
 | Planeswalker spacing priority (user, 2026-12-31) | The spacious layout (every costed block at least shield height) is kept whenever it gives readable text: its text size is at least 85% of the rules default size (`pwSpaciousMinShare`) or at least 90% of the best tighter layout (`pwSpaciousNearBest`). Liliana, Jace, Kaito and Ugin keep the look the user approved. The tighter layouts (shields reaching into gaps, then shields shrunk to 75%) are only for tight cards like Tibalt. |
 | Web UI | The job page shows backs too (closes backlog #57); contract in `docs/api.md`. |
+
+### Split cards (user, 2027-01-01)
+
+Third layout of phase 6. Status: done 2027-01-01 (reviewed, one fix round, live-checked
+with Fire // Ice apc 128). Reference scan: `pkg/render/assets/examples/apc-128-fire.webp`.
+Implementation: `render.Card.Halves` (exactly two) plus `render.WithSplitArt(first,
+second)`; `Render`'s `art` argument must be nil for split cards (`ErrInvalidCard`
+otherwise). `pkg/scryfall.ToRenderFaces` returns one card with both halves;
+`scryfall.SplitArtHalves` cuts the top-level `art_crop` (live check: one upright wide
+image, Fire left, Ice right, no seam, so `splitArtCenterTrim` stays 0).
+
+| Topic | Decision |
+|---|---|
+| Look | Like the Invasion/Apocalypse split cards: each half is a small 7th edition card (own frame by its colors, title, mana cost, art, type line, rules box), turned 90 degrees so the card reads in landscape. The first half (`card_faces[0]`, e.g. Fire) is on the left when the card is turned sideways. No new assets; CardConjurer's `packSplit.js` is modern-frame only and not used. Half a card turned sideways has nearly the proportions of a whole card (0.70 vs 0.71). |
+| Scope | Scryfall layout `split` with exactly two halves set side by side: classic split (Fire // Ice), fuse (Armed // Dangerous) and Rooms (Duskmourn, `Enchantment — Room`). Aftermath (keyword `Aftermath`, e.g. Dusk // Dawn) and cards with more than two halves (Who // What // When // Where // Why) keep failing with `ErrUnsupported`. |
+| Fuse | No fuse bar. The `Fuse (...)` line stays in each half's rules text as Scryfall gives it. |
+| Footer | Each half has its own `Illus.` line; the bottom text (`Proxy - not for sale` or `--bottom-text`) appears once, on the second (right) half. Fine-tuning after the golden review. |
+| Half colors | Scryfall split halves have no `colors`; each half's frame color comes from the colored symbols of its own mana cost (same frame rules as a normal card). The card-level `colors` only as a fallback if that is ambiguous. |
+| Art | Per half: custom artwork by half name (`pkg/artwork`, e.g. `Fire`, `Ice`), else the matching half of the card's top-level `art_crop` (a wide image with both arts side by side, e.g. 754 x 254 for Fire // Ice): left half for the first half, right half for the second, each cover-fit into its art box. |
+| Output | One PNG (front only, normal cardback), file name from the decklist row as today; no `<backs>` entry in the MPC order. A row naming only one half (`Fire`) is fine, the layout from Scryfall decides. |
+| Proportions (user, after golden review) | Keep each half as a scaled normal 7th edition card (art about 1.24:1, normal rules box), not the scan's wider art and taller rules box; matching the scan would need per-half geometry and masks. |
 
 ## Reference material
 

@@ -2,6 +2,8 @@ package scryfall
 
 import (
 	"fmt"
+	"image"
+	"image/draw"
 	"slices"
 	"strings"
 	"unicode"
@@ -101,12 +103,87 @@ func ToRenderCard(c Card) (render.Card, error) {
 	}, nil
 }
 
+// toRenderSplit maps a Scryfall card of layout "split" (classic split, fuse, Rooms) to
+// one render.Card that carries both halves. Aftermath cards and cards without exactly
+// two faces are errors (Aftermath and more than two faces wrap render.ErrUnsupported).
+// Split faces have no colors of their own; every half gets the card colors, which the
+// renderer only uses when the half's mana cost has no colored symbol.
+func toRenderSplit(c Card) (render.Card, error) {
+	if slices.Contains(c.Keywords, "Aftermath") {
+		return render.Card{}, fmt.Errorf("%w: aftermath split card %q (%s %s)",
+			render.ErrUnsupported, c.Name, c.Set, c.CollectorNumber)
+	}
+	switch n := len(c.CardFaces); {
+	case n > 2:
+		return render.Card{}, fmt.Errorf("%w: split card %q (%s %s) has %d card_faces, only two are supported",
+			render.ErrUnsupported, c.Name, c.Set, c.CollectorNumber, n)
+	case n < 2:
+		return render.Card{}, fmt.Errorf("card %q (%s %s, layout %q) has %d card_faces, want 2",
+			c.Name, c.Set, c.CollectorNumber, c.Layout, n)
+	}
+	halves := make([]render.Card, 0, 2)
+	for _, f := range c.CardFaces {
+		artist := f.Artist
+		if artist == "" {
+			artist = c.Artist
+		}
+		colors := f.Colors
+		if len(colors) == 0 {
+			colors = c.Colors
+		}
+		halves = append(halves, render.Card{
+			Name:          f.Name,
+			ManaCost:      f.ManaCost,
+			TypeLine:      f.TypeLine,
+			OracleText:    f.OracleText,
+			FlavorText:    f.FlavorText,
+			Power:         f.Power,
+			Toughness:     f.Toughness,
+			Loyalty:       f.Loyalty,
+			Colors:        slices.Clone(colors),
+			ColorIdentity: slices.Clone(c.ColorIdentity),
+			Artist:        artist,
+		})
+	}
+	return render.Card{Name: c.Name, Halves: halves}, nil
+}
+
+// SplitArtHalves cuts the top-level art_crop of a split card, one wide image with the
+// art of both halves side by side, into the art of the first (left) and second (right)
+// half. The cut is in the middle; splitArtCenterTrim removes a strip there if Scryfall's
+// crop turns out to have a seam.
+func SplitArtHalves(img image.Image) (first, second image.Image) {
+	b := img.Bounds()
+	mid := b.Min.X + b.Dx()/2
+	trim := int(float64(b.Dx()) * splitArtCenterTrim / 2)
+	return subImage(img, image.Rect(b.Min.X, b.Min.Y, mid-trim, b.Max.Y)),
+		subImage(img, image.Rect(mid+trim, b.Min.Y, b.Max.X, b.Max.Y))
+}
+
+// splitArtCenterTrim is the fraction of the art_crop width removed around the cut
+// (0: none).
+const splitArtCenterTrim = 0.0
+
+// subImage returns the part r of img (sharing pixels when the image type supports it).
+func subImage(img image.Image, r image.Rectangle) image.Image {
+	if s, ok := img.(interface {
+		SubImage(image.Rectangle) image.Image
+	}); ok {
+		return s.SubImage(r)
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
+	draw.Draw(dst, dst.Bounds(), img, r.Min, draw.Src)
+	return dst
+}
+
 // unsupportedFaceWords are type line words of faces the renderer cannot draw yet.
 var unsupportedFaceWords = []string{"Battle", "Saga", "Class", "Case"}
 
 // ToRenderFaces maps a Scryfall card to the render.Cards of its printed faces:
 // one for layout "normal" (same as ToRenderCard), two (front, back) for
-// "transform" and "modal_dfc". Every other layout returns an error wrapping
+// "transform" and "modal_dfc", and one (carrying both halves in Halves, see
+// toRenderSplit) for "split" unless it is an Aftermath card or has more than two faces.
+// Every other layout returns an error wrapping
 // render.ErrUnsupported, and so does a double-faced card with a face whose type line
 // has the word Battle, Saga, Class or Case. A double-faced card without exactly two
 // faces is an error too. Each face uses its own name, cost, type, text, flavor,
@@ -123,6 +200,12 @@ func ToRenderFaces(c Card) ([]render.Card, error) {
 		}
 		return []render.Card{rc}, nil
 	case "transform", "modal_dfc":
+	case "split":
+		rc, err := toRenderSplit(c)
+		if err != nil {
+			return nil, err
+		}
+		return []render.Card{rc}, nil
 	default:
 		return nil, fmt.Errorf("%w: layout %q of card %q (%s %s)",
 			render.ErrUnsupported, c.Layout, c.Name, c.Set, c.CollectorNumber)

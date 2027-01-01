@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 
 	"go.uber.org/zap"
@@ -396,14 +397,25 @@ func (p *Pipeline) process(ctx context.Context, logger *zap.SugaredLogger, j job
 	imgs := make([]*image.RGBA, len(faces))
 	for i := range faces {
 		faces[i].BottomLine = p.config.BottomLine
-		art, err := p.loadArt(ctx, logger, j, i, faces[i].Name)
-		if err != nil {
-			return outcome{}, fmt.Errorf("card %q: %w", j.card.GetFullName(), err)
+		opts := p.renderOpts
+		var art image.Image
+		if faces[i].Halves != nil {
+			var arts [2]image.Image
+			arts, err = p.loadSplitArt(ctx, logger, j, faces[i].Halves)
+			if err != nil {
+				return outcome{}, fmt.Errorf("card %q: %w", j.card.GetFullName(), err)
+			}
+			opts = append(slices.Clone(opts), render.WithSplitArt(arts[0], arts[1]))
+		} else {
+			art, err = p.loadArt(ctx, logger, j, i, faces[i].Name)
+			if err != nil {
+				return outcome{}, fmt.Errorf("card %q: %w", j.card.GetFullName(), err)
+			}
 		}
 		if err := ctx.Err(); err != nil {
 			return outcome{}, fmt.Errorf("card %q: %w", j.card.GetFullName(), err)
 		}
-		imgs[i], err = p.render(faces[i], art, p.renderOpts...)
+		imgs[i], err = p.render(faces[i], art, opts...)
 		if err != nil {
 			return outcome{}, fmt.Errorf("card %q: render %q: %w", j.card.GetFullName(), faces[i].Name, err)
 		}
@@ -437,16 +449,11 @@ func (p *Pipeline) loadArt(ctx context.Context, logger *zap.SugaredLogger, j job
 	if len(j.data.CardFaces) == 0 || !common.IsDoubleFacedLayout(j.data.Layout) {
 		face = j.card.GetNameFront()
 	}
-	path, sanitized, err := artwork.Find(p.config.ArtworkFolder, face)
+	img, err := p.customArt(logger, face)
 	if err != nil {
-		return nil, fmt.Errorf("find artwork: %w", err)
+		return nil, err
 	}
-	if path != "" {
-		img, err := decodePNGFile(path)
-		if err != nil {
-			return nil, fmt.Errorf("custom artwork %s: %w", path, err)
-		}
-		logger.Infow("Using custom artwork", "file", path, "sanitizedMatch", sanitized)
+	if img != nil {
 		return img, nil
 	}
 	artCard := j.data
@@ -463,6 +470,54 @@ func (p *Pipeline) loadArt(ctx context.Context, logger *zap.SugaredLogger, j job
 	logger.Warnw("No custom artwork, using the low-resolution Scryfall art_crop",
 		"face", face, "artCrop", cachePath)
 	return img, nil
+}
+
+// customArt returns the custom artwork for name, or nil if there is none.
+func (p *Pipeline) customArt(logger *zap.SugaredLogger, name string) (image.Image, error) {
+	path, sanitized, err := artwork.Find(p.config.ArtworkFolder, name)
+	if err != nil {
+		return nil, fmt.Errorf("find artwork: %w", err)
+	}
+	if path == "" {
+		return nil, nil
+	}
+	img, err := decodePNGFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("custom artwork %s: %w", path, err)
+	}
+	logger.Infow("Using custom artwork", "file", path, "sanitizedMatch", sanitized)
+	return img, nil
+}
+
+// loadSplitArt returns the art of the two halves of a split card: custom artwork by
+// half name first, else the matching half of the card's top-level art_crop (one wide
+// image with both arts side by side, cut by scryfall.SplitArtHalves). The art_crop is
+// only fetched when a half has no custom artwork.
+func (p *Pipeline) loadSplitArt(ctx context.Context, logger *zap.SugaredLogger, j job, halves []render.Card) ([2]image.Image, error) {
+	var arts [2]image.Image
+	for i := range arts {
+		img, err := p.customArt(logger, halves[i].Name)
+		if err != nil {
+			return arts, err
+		}
+		arts[i] = img
+	}
+	if arts[0] != nil && arts[1] != nil {
+		return arts, nil
+	}
+	crop, cachePath, err := p.config.Scryfall.ArtCrop(ctx, j.data)
+	if err != nil {
+		return arts, fmt.Errorf("no custom artwork for %q and Scryfall art_crop failed: %w", j.data.Name, err)
+	}
+	first, second := scryfall.SplitArtHalves(crop)
+	for i, cut := range [2]image.Image{first, second} {
+		if arts[i] == nil {
+			arts[i] = cut
+			logger.Warnw("No custom artwork, using half of the low-resolution Scryfall art_crop",
+				"half", halves[i].Name, "artCrop", cachePath)
+		}
+	}
+	return arts, nil
 }
 
 func decodePNGFile(path string) (image.Image, error) {

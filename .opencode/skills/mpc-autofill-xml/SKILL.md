@@ -73,13 +73,24 @@ Verified on 2026-12-01 against the `mpc-autofill` reference repository
   processed cards are left out and appear in the run summary instead.
 - One `<card>` per distinct image with all its slots. Slots follow the decklist order
   (`Config.Cards`, matched by `CardInfo` identity), not the order results arrive in.
-- `<id>` = absolute PNG path (`Config.CardsFolder` made absolute, injectable
-  `AbsPath` for tests), `<name>` = `common.CardFileName` (`<project>_<name>_<set>_<collector>.png`),
-  `<query>` = face name, `<sourceType>Local File</sourceType>`.
-- Double-faced cards (`Result.HasBack`, decided by Scryfall layout via
-  `common.IsDoubleFacedLayout`): the back image (`common.CardFileNameBack`) goes in
-  `<backs>` with the front's slots. All other slots get the common `<cardback>` from
-  `--cardback` (absolute path; omitted if not given, with a warning in `main`).
+- Front: `<id>` = absolute PNG path (`Config.CardsFolder` made absolute, injectable
+  `AbsPath` for tests), `<name>` = `common.CardFileName`
+  (`<project>_<front name>_<set>_<collector>.png`), `<query>` = decklist front name,
+  `<sourceType>Local File</sourceType>`.
+- Double-faced cards (`Result.HasBack`, set by `pkg/pipeline` only for layouts where
+  `common.IsDoubleFacedLayout` is true: `transform`, `modal_dfc`, and in the list also
+  `double_faced_token`, `reversible_card`, `battle`, which the renderer does not
+  support yet): the back image goes in `<backs>` with the front's slots. Its file name
+  is `common.CardFileNameBackFace(project, card, r.BackName)`, where `Result.BackName`
+  is Scryfall's back face name (`card_faces[1].name`; the single source of truth, a
+  decklist row may name only the front); `<query>` = `BackName`, falling back to the
+  decklist back name when empty. `_back` is appended to the stem if it would equal
+  the front stem. All other slots get the common `<cardback>` from `--cardback`
+  (absolute path; omitted if not given, with a warning in `main`).
+- Split, adventure, flip and aftermath cards have ` // ` names but one printed side:
+  `HasBack` is false, no `<backs>` entry, the common cardback applies. A split card
+  (both halves on one image) is one front named after the decklist front name
+  (`Fire // Ice` row -> `<project>_fire_apc_128.png`).
 - Stock `(S30) Standard Smooth`, foil `false`. Brackets
   18, 36, 55, 72, 90, 108, 126, 144, 162, 180, 198, 216, 234, 396, 504, 612: the
   smallest that holds the quantity; above 612 the bracket stays 612, the real quantity
@@ -88,14 +99,17 @@ Verified on 2026-12-01 against the `mpc-autofill` reference repository
 ## With the native renderer
 
 The renderer (`pkg/render`, see the `render-7ed` skill) writes the same file names
-(`common.CardFileName`) and the PNGs already include MPC bleed (1644 x 2244, 0.12 in
-per side), so `pkg/mpc` did not change when the native renderer replaced the old browser path.
+(`common.CardFileName`, `common.CardFileNameBackFace` for DFC backs) and the PNGs
+already include MPC bleed (1644 x 2244, 0.12 in per side), so `pkg/mpc` only needed
+`Result.BackName` for double-faced cards when the native renderer replaced the old
+browser path.
 
 ## Testing
 
 Golden-file tests in `pkg/mpc/testdata/*.golden.xml` (regenerate with `-update`).
 They cover counts > 1 (slot lists), two printings of the same name, double-faced cards
-with backs, quantity at bracket boundaries (18, 19, 612, 613), decklist-order slots
-with out-of-order results, and XML escaping of names with apostrophes and ampersands.
+with backs (incl. rows naming only the front, back name from `Result.BackName`),
+quantity at bracket boundaries (18, 19, 612, 613), decklist-order slots with
+out-of-order results, and XML escaping of names with apostrophes and ampersands.
 Known gap (backlog #28): goldens contain `/abs/cards/...` built with `filepath.Join`,
 so they fail on Windows.

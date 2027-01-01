@@ -65,12 +65,19 @@ func TestGolden(t *testing.T) {
 	for _, fx := range dfcFixtures {
 		cases = append(cases, goldenCase{fx.file, fx.card, nil})
 	}
+	for _, fx := range splitFixtures {
+		cases = append(cases, goldenCase{fx.file, fx.card, []Option{WithSplitArt(art, art)}})
+	}
 	for _, fx := range variantFixtures {
 		cases = append(cases, goldenCase{fx.file, fx.card, fx.opts})
 	}
 	for _, fx := range cases {
 		t.Run(fx.file, func(t *testing.T) {
-			full, err := r.Render(fx.card, art, fx.opts...)
+			a := art
+			if fx.card.Halves != nil {
+				a = nil // split art comes from WithSplitArt
+			}
+			full, err := r.Render(fx.card, a, fx.opts...)
 			if err != nil {
 				t.Fatal(err)
 			}

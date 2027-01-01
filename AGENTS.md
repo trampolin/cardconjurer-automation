@@ -34,7 +34,9 @@ removed in phase 3 (`docs/design-renderer.md`).
 CSV -> `decklist_parser` -> card list (filtered by `--cards-filter`) -> `pipeline.Run`
 (one batch Scryfall lookup, then N workers: artwork -> render -> write PNG)
 -> output channel -> `mpc.Run` writes `<project>.xml` next to the CSV.
-Only Scryfall layout `normal` is supported; other layouts fail clearly.
+Supported Scryfall layouts: `normal` (incl. planeswalkers), `transform` and `modal_dfc`
+(front and back PNG), `split` with two halves (classic, fuse, Rooms; one PNG). Other
+layouts, aftermath and split cards with 3+ halves fail clearly (`docs/special-layouts.md`).
 
 CLI: `go run . [--workers N] [--skip-existing] [--cards-filter "A,B"] [--cardback back.png] [--input artworks/] [--output cards/] [--dark-text-on-white] [--modern-tap] [--bottom-text "..."] [--scryfall-cache dir] path/to/deck.csv`
 (`--workers` defaults to the number of CPUs; `--bottom-text` defaults to
