@@ -1,0 +1,137 @@
+:host {
+  display: block;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-right: 8px;
+}
+
+.set {
+  font-size: 0.7em;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.nav {
+  display: flex;
+  flex: none;
+}
+
+.body {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+  max-height: calc(90vh - 90px);
+}
+
+@media (min-width: 900px) {
+  .body {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.faces {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+
+  img {
+    min-width: 0;
+    max-width: 100%;
+    max-height: 70vh;
+    object-fit: contain;
+    aspect-ratio: 1644 / 2244;
+  }
+
+  &.dfc img {
+    max-width: calc(50% - 4px);
+  }
+}
+
+.side {
+  min-width: 0;
+}
+
+.hint {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.error {
+  padding: 8px 12px;
+  margin: 8px 0;
+  border-radius: 8px;
+  background: var(--mat-sys-error-container);
+  color: var(--mat-sys-on-error-container);
+}
+
+.editing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.art-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.art-info {
+  display: flex;
+  flex: 1 1 160px;
+  flex-direction: column;
+}
+
+.versions {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 8px;
+  max-height: 50vh;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.version {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.75em;
+  text-align: center;
+  cursor: pointer;
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.7;
+  }
+
+  &.current {
+    border-color: var(--mat-sys-primary);
+    background: var(--mat-sys-primary-container);
+  }
+
+  img {
+    width: 100%;
+    aspect-ratio: 488 / 680;
+    object-fit: contain;
+    border-radius: 4px;
+    background: var(--mat-sys-surface-variant);
+  }
+}

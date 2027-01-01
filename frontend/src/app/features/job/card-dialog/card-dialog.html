@@ -1,0 +1,105 @@
+@let c = card();
+@if (c) {
+  <div class="head">
+    <h2 mat-dialog-title data-testid="title">
+      {{ c.name }} <span class="set">{{ c.set.toUpperCase() }} #{{ c.collectorNumber }}</span>
+    </h2>
+    <div class="nav">
+      <button mat-icon-button type="button" data-testid="prev" aria-label="Previous card"
+              [disabled]="prevIndex() === null" (click)="go(prevIndex())">
+        <mat-icon aria-hidden="true">chevron_left</mat-icon>
+      </button>
+      <button mat-icon-button type="button" data-testid="next" aria-label="Next card"
+              [disabled]="nextIndex() === null" (click)="go(nextIndex())">
+        <mat-icon aria-hidden="true">chevron_right</mat-icon>
+      </button>
+      <button mat-icon-button type="button" mat-dialog-close aria-label="Close" data-testid="close">
+        <mat-icon aria-hidden="true">close</mat-icon>
+      </button>
+    </div>
+  </div>
+
+  <mat-dialog-content class="body">
+    <section class="preview" aria-label="Card">
+      <div class="faces" [class.dfc]="!!c.backImageUrl">
+        <img data-testid="front-image" [src]="c.imageUrl" [alt]="c.name" />
+        @if (c.backImageUrl) {
+          <img data-testid="back-image" [src]="c.backImageUrl" [alt]="c.backName ?? 'Back face'" />
+        }
+      </div>
+      <a [href]="c.imageUrl" target="_blank" rel="noopener" data-testid="open-full">Open full-size PNG in a new tab</a>
+    </section>
+
+    <div class="side">
+      @if (!jobDone()) {
+        <p class="hint" data-testid="edit-disabled-hint">Editing is available when the job is finished.</p>
+      }
+      @if (editing()) {
+        <div class="editing" data-testid="editing" role="status">
+          <mat-spinner diameter="20" /> Re-rendering…
+        </div>
+      }
+      @if (editError(); as msg) {
+        <div class="error" role="alert" data-testid="edit-error">{{ msg }}</div>
+      }
+
+      <section aria-labelledby="art-h">
+        <h3 id="art-h">Artwork</h3>
+        @if (artworkError(); as msg) {
+          <div class="error" role="alert" data-testid="artwork-error">{{ msg }}</div>
+        }
+        @for (f of artwork()?.faces ?? []; track f.face) {
+          <div class="art-row" data-testid="artwork-face">
+            <div class="art-info">
+              <strong>{{ f.name }}</strong>
+              <span class="hint" data-testid="artwork-source">{{ f.customArtwork ?? 'Scryfall art' }}</span>
+            </div>
+            <input #file type="file" hidden accept="image/png,image/jpeg" data-testid="file-input"
+                   (change)="upload(f.face, $event)" />
+            <button mat-stroked-button type="button" data-testid="upload" [disabled]="!editable()"
+                    (click)="file.click()">
+              Upload
+            </button>
+            @if (f.customArtwork) {
+              <button mat-stroked-button type="button" data-testid="clear" [disabled]="!editable()"
+                      (click)="clear(f.face)">
+                Clear
+              </button>
+            }
+          </div>
+        }
+      </section>
+
+      <section aria-labelledby="ver-h">
+        <h3 id="ver-h">Versions</h3>
+        @if (hasCustom()) {
+          <p class="hint" data-testid="custom-hint">
+            Custom artwork stays on the card when you choose a version.
+          </p>
+        }
+        @let perr = printingsError();
+        @let list = printings();
+        @if (printingsLoading()) {
+          <mat-spinner diameter="32" data-testid="printings-loading" />
+        } @else if (perr) {
+          <div class="error" role="alert" data-testid="printings-error">{{ perr }}</div>
+          <button mat-stroked-button type="button" data-testid="retry" (click)="reloadPrintings()">Retry</button>
+        } @else if (list) {
+          @if (list.length <= 1) {
+            <p class="hint" data-testid="no-versions">No other versions</p>
+          }
+          <div class="versions" data-testid="versions">
+            @for (p of list; track p.set + '/' + p.collectorNumber) {
+              <button type="button" class="version" data-testid="version" [class.current]="p.current"
+                      [attr.aria-current]="p.current ? 'true' : null" [disabled]="!editable()"
+                      (click)="choose(p)">
+                <img [src]="p.imageUrl" [alt]="p.setName" loading="lazy" />
+                <span class="cap">{{ p.set.toUpperCase() }} #{{ p.collectorNumber }} · {{ year(p) }} · {{ p.artist }}</span>
+              </button>
+            }
+          </div>
+        }
+      </section>
+    </div>
+  </mat-dialog-content>
+}
