@@ -11,6 +11,8 @@ Saga, Class or Case type line still fail. Supported since 2027-01-01 as well: `s
 with two halves side by side (classic, fuse, Rooms; "Split cards" in
 `docs/design-renderer.md`); aftermath and cards with 3+ halves still fail. Sections A
 and C below still describe the state before that work where they mention these layouts.
+Sagas (`saga` layout, Saga faces of DFCs, creature sagas) are decided 2027-01-01 and
+wait for assets; see "Sagas" in `docs/design-renderer.md`.
 
 ## What is supported today
 

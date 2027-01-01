@@ -17,7 +17,7 @@ for decisions and phases.
 | 3. Remove `pkg/cardconjurer`, chromedp, `--base-url`, `--headless` | done (2026-12-31): package, `cardconjurer-ui` skill, chromedp deps and the old mana glyphs removed; `pkg/api` decoupled |
 | 4. Fidelity iterations | not started |
 | 5. PDF sheets (`pkg/sheet`) | not started |
-| 6. More layouts (DFC, split, adventure, hybrid, planeswalker, set symbol) | in progress: planeswalkers (layout `normal`) done 2026-12-31; double-faced cards (`transform`, `modal_dfc`, incl. planeswalker faces) done 2027-01-01 (`docs/design-renderer.md`, "Double-faced cards"); split cards (classic, fuse, Rooms) done 2027-01-01 ("Split cards"; aftermath and 3+ halves still fail); inventory of all uncovered layouts and symbols in `docs/special-layouts.md` |
+| 6. More layouts (DFC, split, adventure, hybrid, planeswalker, set symbol) | in progress: planeswalkers (layout `normal`) done 2026-12-31; double-faced cards (`transform`, `modal_dfc`, incl. planeswalker faces) done 2027-01-01 (`docs/design-renderer.md`, "Double-faced cards"); split cards (classic, fuse, Rooms) done 2027-01-01 ("Split cards"; aftermath and 3+ halves still fail); sagas decided 2027-01-01, waiting for the user to copy the old saga frames ("Sagas"); inventory of all uncovered layouts and symbols in `docs/special-layouts.md` |
 
 The chromedp-specific items (#25, #30-#33, #35-#37) were dropped with
 `pkg/cardconjurer` in phase 3 (#30, the back-name search mismatch, is obsolete: the

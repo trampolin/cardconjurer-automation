@@ -27,7 +27,7 @@ golden images.
 | Card data | Scryfall, current Oracle wording. Flavor text and artist from the printing in the decklist (set + collector). |
 | Artwork | Custom artwork from the artworks folder first (current `findArtwork` rules), fallback to Scryfall `art_crop` of the printing. |
 | Set symbol | None for now (maybe a custom set symbol later). |
-| Layouts | Start with normal single-faced cards. Everything else (DFC, split, adventure, planeswalker, saga, battle, ...) fails clearly and comes later, one at a time. Planeswalkers (single-faced) are supported since 2026-12-31, see "Planeswalkers" below. Double-faced cards (`transform`, `modal_dfc`) are supported since 2027-01-01, see "Double-faced cards". Split cards (classic, fuse, Rooms) are supported since 2027-01-01, see "Split cards"; aftermath still fails. |
+| Layouts | Start with normal single-faced cards. Everything else (DFC, split, adventure, planeswalker, saga, battle, ...) fails clearly and comes later, one at a time. Planeswalkers (single-faced) are supported since 2026-12-31, see "Planeswalkers" below. Double-faced cards (`transform`, `modal_dfc`) are supported since 2027-01-01, see "Double-faced cards". Split cards (classic, fuse, Rooms) are supported since 2027-01-01, see "Split cards"; aftermath still fails. Sagas are decided (2027-01-01), see "Sagas". |
 | Quality bar | Priority 1 is a good-looking 7th edition card, not pixel parity with CardConjurer. Expect a few iterations. |
 | Order | Renderer first, PDF sheets later. |
 
@@ -115,6 +115,24 @@ image, Fire left, Ice right, no seam, so `splitArtCenterTrim` stays 0).
 | Art | Per half: custom artwork by half name (`pkg/artwork`, e.g. `Fire`, `Ice`), else the matching half of the card's top-level `art_crop` (a wide image with both arts side by side, e.g. 754 x 254 for Fire // Ice): left half for the first half, right half for the second, each cover-fit into its art box. |
 | Output | One PNG (front only, normal cardback), file name from the decklist row as today; no `<backs>` entry in the MPC order. A row naming only one half (`Fire`) is fine, the layout from Scryfall decides. |
 | Proportions (user, after golden review) | Keep each half as a scaled normal 7th edition card (art about 1.24:1, normal rules box), not the scan's wider art and taller rules box; matching the scan would need per-half geometry and masks. |
+
+### Sagas (user, 2027-01-01)
+
+Fourth layout of phase 6. Status: decided, waiting for the assets (see "Assets
+needed"). No saga was ever printed in the 1993 or 1997 frame (Scryfall
+`t:saga (frame:1993 or frame:1997)` is empty, checked 2027-01-01), so there is no real
+card to copy. Saga art is portrait (History of Benalia dom 21 `art_crop`: 312 x 752),
+which rules out the normal 7th edition art box.
+
+| Topic | Decision |
+|---|---|
+| Look | Port CardConjurer's retro saga (`packOldSaga.js` + `versionSaga.js`): full-card frames `img/frames/old/saga/{w,u,b,r,g,m,l}.png`, tall art box on the right (x 0.5334, y 0.1091, w 0.3734, h 0.722), reminder text at the top left (x 0.1, y 0.1043, w 0.3667), chapter blocks below it in the left column (text x 0.1447, w 0.32, from y 0.2896), type line at the bottom (y 0.8391). Title and mana cost as in `packOldSaga.js` (title y 0.0505, mana y 0.0562). Chosen over the normal 7th edition frame with chapters in the rules box, which would crop the tall art to a strip. |
+| Chapter markers | Drawn by us as vector shapes in the planeswalker shield style (rules-box texture fill, black outline, raised bevel, small drop shadow, roman numeral in MPlantin, black), **hexagon-shaped like the markers on printed sagas**. Not CardConjurer's `sagaChapter.png`. A shared chapter (`I, II —`) gets one marker per numeral, stacked, centered on its block (as in `versionSaga.js`). Thin divider lines between chapter blocks (like planeswalker dividers), not `sagaDivider.png`. |
+| Chapter heights | Computed from the text (CardConjurer needs manual heights); one shared font size shrinks until all blocks fit, as for planeswalkers. Must handle III to VI chapters. |
+| Scope | All three in the first change: Scryfall layout `saga` (incl. `Read ahead` and `Urza's Saga`-style lands), Saga faces of `transform` cards (Fable of the Mirror-Breaker, the Kamigawa sagas, the praetors, the Avatar legends; lifts the `Saga` block in `pkg/scryfall/card.go`), and creature sagas with P/T and keyword lines (Final Fantasy summons). |
+| Frame color | From the colors like a normal card: one color `w/u/b/r/g`, two or more `m` (no two-color split, the old saga frames have no masks), lands `l`. Colorless non-land sagas (Greatest Show in the Multiverse `{7}`, Summon: Bahamut `{9}`) fail with `ErrUnsupported` for now: there is no artifact saga frame. |
+| Open for the golden review | Where non-chapter lines (keyword lines of creature sagas, modal bullets) go (assumed: with the reminder text above the first chapter); P/T position on creature sagas (no P/T box on the old saga frames); DFC markers on saga faces; whether the old frame texture sits well next to the 7th edition cards. |
+| Assets needed | Copied by the user (agents never touch assets or references): `img/frames/old/saga/{w,u,b,r,g,m,l}.png` (not the `*Thumb.png`) from `Investigamer/cardconjurer` to `pkg/render/assets/frames/saga/`; `js/frames/packOldSaga.js` and `js/frames/versionSaga.js` to `docs/reference/cardconjurer/`. Helpful, optional: a scan of a printed saga (e.g. History of Benalia) in `pkg/render/assets/examples/` as reference for the hexagon marker. |
 
 ## Reference material
 
