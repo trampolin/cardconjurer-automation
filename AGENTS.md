@@ -28,6 +28,7 @@ removed in phase 3 (`docs/design-renderer.md`).
 | `deploy/` | Container setup: `Dockerfile` (node -> Go -> distroless), `Dockerfile.dockerignore`, `compose.yaml`, `README.md` |
 | `Makefile` | `make start` / `make stop` / `make logs` / `make build` for the container |
 | `projects/` | Local user data (CSV, artworks, rendered cards). Gitignored, never commit, never delete |
+| `.tmp/` | Agents' scratch directory (sample decklists, Scryfall downloads, test renders), one folder per task `.tmp/<task>/`. Gitignored, ignored by `go ... ./...`; nothing may reference it. Agents may create and delete files only here |
 | `docs/` | Design docs. `docs/api.md` is the backend/frontend API contract, `docs/backlog.md` lists known issues |
 
 ## Pipeline
@@ -63,8 +64,12 @@ Backend (repo root):
 - Unit tests: `go test ./...`
 - Integration compile check (no network; type-checks `//go:build integration` files
   without running them; there are none at the moment): `go vet -tags integration ./...`
-- Live check (opt-in, only when the user asks): one CLI run against Scryfall with a
-  1-3 card CSV and `--workers 1` into a temp dir, never into `projects/`.
+- Live check: a CLI run against Scryfall with a 1-3 card decklist in the scratch
+  directory, `go run . --workers 1 .tmp/<task>/deck.csv` (output lands next to it),
+  never into `projects/`. `backend` and `tester` may run it when a task needs real
+  card data (at most 3 runs per task); `backend` may also download card JSON and
+  images with `curl` into `.tmp/<task>/` (at most 10 API requests per task). One
+  request at a time, never in parallel.
 
 Frontend (`frontend/`):
 - Build: `npm run build`
@@ -88,7 +93,8 @@ needed command is missing, report it instead of working around it.
 - Unit tests must not need a browser or network. Anything that does goes behind the
   `integration` build tag (Go) or is clearly marked e2e.
 - Be gentle with Scryfall: it is a public service we do not control. Follow its rate
-  limits (`scryfall-api` skill); live runs use tiny decklists (1-3 cards).
+  limits (`scryfall-api` skill); live runs use tiny decklists (1-3 cards), agent
+  downloads stay within the budgets above and go into `.tmp/` only.
 
 ## Definition of done
 

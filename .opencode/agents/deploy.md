@@ -166,7 +166,7 @@ Image:
   reaches the Go process (it cancels the running job and shuts down cleanly).
 - Exclude from the build context at least: `.git`, `projects/`, `artworks/`, `cards/`,
   `frontend/node_modules`, `frontend/dist`, `frontend/.angular`, `.opencode/`,
-  `.idea/`, the built binary, `*.test`, `*.out`.
+  `.tmp/` (agents' scratch directory), `.idea/`, the built binary, `*.test`, `*.out`.
 
 Runtime (compose):
 - Inside the container the server must listen on `0.0.0.0:8080`; on the host publish

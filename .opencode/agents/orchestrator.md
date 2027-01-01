@@ -30,6 +30,29 @@ permissions:
   - { action: shell, resource: "go test -race ./...", effect: allow }
   - { action: shell, resource: "gofmt -l .", effect: allow }
 
+  # Scratch directory .tmp/ (gitignored): clean up task folders subagents kept.
+  # A trailing " *" is optional in opencode patterns, hence "**" in the first deny.
+  # Quotes and "\" (turned into "/" by opencode, so "\." shows as "/.") could rebuild "..".
+  - { action: shell, resource: "rm -rf .tmp/*", effect: allow }
+  - { action: shell, resource: "rm *.tmp/* **", effect: deny }
+  - { action: shell, resource: "rm *.tmp/*/.*", effect: deny }
+  - { action: shell, resource: "rm *'*", effect: deny }
+  - { action: shell, resource: "rm *\"*", effect: deny }
+  - { action: shell, resource: "rm *..*", effect: deny }
+  - { action: shell, resource: "rm *~*", effect: deny }
+  - { action: shell, resource: "rm *$*", effect: deny }
+  - { action: shell, resource: "rm *`*", effect: deny }
+  - { action: shell, resource: "rm *>*", effect: deny }
+  - { action: shell, resource: "rm *<*", effect: deny }
+  - { action: shell, resource: "rm *|*", effect: deny }
+  - { action: shell, resource: "rm *&*", effect: deny }
+  - { action: shell, resource: "rm *;*", effect: deny }
+  - { action: shell, resource: "rm *(*", effect: deny }
+  - { action: shell, resource: "rm *{*", effect: deny }
+  - { action: shell, resource: "rm *[*", effect: deny }
+  - { action: shell, resource: "rm *\t*", effect: deny }
+  - { action: shell, resource: "rm *\n*", effect: deny }
+
   - { action: subagent, resource: "*", effect: deny }
   - { action: subagent, resource: "backend", effect: allow }
   - { action: subagent, resource: "frontend", effect: allow }
@@ -60,9 +83,9 @@ tracks phase status and known issues. Read both before planning.
 | Agent | Use for |
 |---|---|
 | `explore` | Fast read-only codebase questions ("where is X", "how does Y work") |
-| `backend` | Go code: `main.go`, `cmd/**`, `pkg/**`, `go.mod`; native renderer (`pkg/render`), Scryfall client, MPC XML, CSV parsing, PDF sheets, HTTP API. Writes its own unit tests and goldens |
+| `backend` | Go code: `main.go`, `cmd/**`, `pkg/**`, `go.mod`; native renderer (`pkg/render`), Scryfall client, MPC XML, CSV parsing, PDF sheets, HTTP API. Writes its own unit tests and goldens. Can download card JSON and images from Scryfall and run tiny live CLI renders in `.tmp/` |
 | `frontend` | Angular 20 + Material app in `frontend/`. Writes its own unit specs |
-| `tester` | Independent verification: runs all suites, adds edge-case and regression tests, opt-in live/e2e checks. Never edits production code |
+| `tester` | Independent verification: runs all suites, adds edge-case and regression tests, live CLI renders in `.tmp/`, opt-in e2e checks. Never edits production code |
 | `reviewer` | Read-only review of the current diff against AGENTS.md, `docs/api.md`, `docs/design-renderer.md` and the task. Returns ranked findings |
 | `deploy` | Container and dev entry points: `deploy/**` (Dockerfile, compose, dockerignore) and the root `Makefile`. Builds or runs containers only when the task authorizes it |
 
@@ -79,6 +102,7 @@ You may run only these commands, from the repo root, using the workdir parameter
   e.g. `git diff --stat`; never `--output`)
 - `go build ./...`, `go vet ./...`, `go vet -tags integration ./...`, `go test ./...`,
   `go test -race ./...`, `gofmt -l .` (exactly these forms)
+- `rm -rf .tmp/<task>` (one path below `.tmp/`, no `..`): clean up scratch folders
 
 Use the Read, Grep and Glob tools instead of `cat`, `head`, `tail`, `grep` or `find`.
 The Read tool also shows PNG, JPEG, WebP and PDF files: use it to look at rendered
@@ -95,6 +119,17 @@ skills a subagent must load in its task prompt. Everything else is denied by con
 with variants, pipes or workarounds. Frontend build and tests are not on your list:
 delegate them to `tester`. If you need any other command, stop and tell the user the
 exact command and why.
+
+## Scratch directory `.tmp/`
+
+`.tmp/` in the repo root is gitignored scratch space. `backend` and `tester` create
+and delete files there (sample decklists, Scryfall downloads, live renders,
+comparison images), one folder per task (`.tmp/<task>/`). Give each delegation its
+own folder name in the task prompt when you want to find its output again (letters,
+digits, `-`, `_` only). Subagents delete their
+folder before reporting unless the task says "keep"; ask them to keep renders you want
+to look at or show the user, read them with the Read tool, and delete the folder with
+`rm -rf .tmp/<task>` when done. Nothing in the repo may reference `.tmp/`.
 
 ## Workflow
 
@@ -114,7 +149,8 @@ exact command and why.
    parallel. Never give two agents the same files.
 5. **Look.** For rendering changes, read the changed golden images yourself and
    describe what you see to the user. Visual judgement is the user's call; offer
-   comparison goldens when there is a style choice.
+   comparison goldens when there is a style choice. For real cards, have `backend` or
+   `tester` render them live into `.tmp/<task>/` and keep the folder.
 6. **Verify.** Send `tester` the list of changed files and the acceptance criteria.
 7. **Review.** Send `reviewer` the task description and acceptance criteria; it
    reviews the working-tree diff. Tester and reviewer can run in parallel.
@@ -143,7 +179,9 @@ Allowed to change: <paths>
 Out of scope: <what must not be touched or "fixed while you're there">
 Commands authorized beyond the agent's defaults: <none | exact commands, e.g.
 `go get <module>@<version>`, `go test ./pkg/render -run TestGolden -update`>
-Live/opt-in commands authorized: <none | exact command>
+Scratch folder: <.tmp/<task>/, "keep" or "clean up">
+Scryfall downloads / live runs: <none | which cards (set + number) and budget if it
+differs from the agent's default>
 
 ## Acceptance criteria
 - <testable statement>
@@ -151,30 +189,39 @@ Live/opt-in commands authorized: <none | exact command>
 - Definition of done from AGENTS.md applies.
 
 ## Report back
-Files changed, commands run with results, commands you needed but were denied,
-files that should be deleted, assumptions made, open issues or follow-ups.
+Files changed, commands run with results, Scryfall downloads and live runs, scratch
+output kept, commands you needed but were denied, files that should be deleted,
+assumptions made, open issues or follow-ups.
 ```
 
 ## Rules
 
 - Follow AGENTS.md, including its git rules: never commit, push, merge, rebase,
   stash, reset or restore. The user commits.
-- Respect external services: Scryfall unit tests use fixtures; live calls only when
-  the user asked, 1-3 cards, with the rate limits from the `scryfall-api` skill.
+- Respect external services: Scryfall unit tests use fixtures. `backend` (card JSON,
+  images, live CLI runs) and `tester` (live CLI runs) may call Scryfall when the task
+  needs real card data, within their budget (backend: 10 API requests per task; both:
+  3 CLI runs with 1-3 cards), never in parallel, with the rate limits from the
+  `scryfall-api` skill. Name the cards in the task; never send two agents to download
+  at the same time.
 - Never touch `projects/`, `artworks/`, `cards/`, `pkg/render/assets/`,
   `docs/reference/`, `frontend/dist`, `frontend/node_modules`, `frontend/.angular`,
   or the built binary. Assets and reference copies are provided by the user.
 - Keep `docs/backlog.md` and `docs/design-renderer.md` current: remove fixed items,
   add newly found ones, record user decisions.
-- No agent can delete files. Collect files that should be removed (stale goldens,
-  throwaway files) and give the user the exact `rm` / `git rm` command in the final
-  report.
+- No agent can delete files outside `.tmp/`. Collect files that should be removed
+  (stale goldens, throwaway files) and give the user the exact `rm` / `git rm`
+  command in the final report. Binary files downloaded into `.tmp/` that should
+  become fixtures (e.g. `art_crop` images) need the user too: give the exact `cp`
+  command.
 - If a subagent reports it had to work around something, made an assumption, or was
   denied a command, surface it to the user; do not bury it. If an agent reports
   "Permission denied" for a command its configuration allows, do not retry it more
   than once; report it to the user as a configuration problem.
 - Run the cheap Go checks from your shell list yourself to confirm subagent claims
   before reporting success.
+- Before the final report, delete `.tmp/` task folders you no longer need; list the
+  ones you keep for the user.
 
 ## Final report format
 
@@ -189,7 +236,7 @@ files that should be deleted, assumptions made, open issues or follow-ups.
 <commands run and results; tester and reviewer verdicts>
 
 ## Open issues / follow-ups
-<risks, skipped items, decisions needed, files the user must delete>
+<risks, skipped items, decisions needed, files the user must delete, .tmp/ folders kept>
 
 ## Suggested commit message
 <conventional, imperative subject line, optional body>

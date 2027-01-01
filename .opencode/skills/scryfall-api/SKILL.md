@@ -29,8 +29,14 @@ the docs if behavior seems different.
 - Data use: do not repackage or proxy Scryfall data; it must add value (rendering
   proxies for personal use from it does).
 - Unit tests never call the API: recorded responses live in `testdata/` and are
-  served by a fake or `httptest.Server`. Live calls only when the user asked, 1-3
-  cards.
+  served by a fake or `httptest.Server`.
+- Agent downloads go only through the exact commands in the agent definitions, into
+  the gitignored scratch directory `.tmp/<task>/`: `backend` downloads card JSON and
+  images with `curl` (at most 10 API requests per task, prefer `/cards/{set}/{number}`
+  over `/cards/search`); `backend` and `tester` run live CLI renders
+  (`go run . --workers 1 ... .tmp/<task>/deck.csv`, 1-3 cards, at most 3 runs per
+  task). One request or run at a time, never as parallel tool calls, never in a loop;
+  stop after a 429 or 5xx.
 
 ## Useful endpoints
 
@@ -222,4 +228,5 @@ Saga example (dom 21, verified 2027-01-01): History of Benalia, `{1}{W}{W}`,
   Prodigal Sorcerer, Lightning Helix, Adarkar Wastes, Forest, Island, Wastes) in
   `testdata/`. Saga and DFC fixtures are Go literals in the tests; real creature-saga
   `art_crop`s live in `testdata/artcrop/` (provided by the user, not modified by
-  agents).
+  agents). New fixtures are downloaded into `.tmp/<task>/` first and then written
+  (trimmed) into `testdata/`; binary files are copied by the user.

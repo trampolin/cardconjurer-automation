@@ -2,6 +2,7 @@
 .gitignore
 .idea/
 .opencode/
+.tmp/
 projects/
 artworks/
 cards/

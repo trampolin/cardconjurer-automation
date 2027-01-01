@@ -5,6 +5,9 @@
 # Local user data (decklists, artworks, rendered cards)
 projects/
 
+# Agents' scratch directory (sample decklists, Scryfall downloads, test renders)
+.tmp/
+
 # Editors, tools, OS
 .idea/
 .DS_Store

@@ -62,7 +62,9 @@ By default: the full uncommitted working tree, i.e. `git status` plus `git diff`
 any untracked files (read them). If the task names a commit range or files, review
 those instead. Read surrounding code as needed to judge a change; do not limit
 yourself to diff hunks. Skip user-provided assets (`pkg/render/assets/**`) and
-reference copies (`docs/reference/**`) unless the task says otherwise.
+reference copies (`docs/reference/**`) unless the task says otherwise. Skip the
+gitignored scratch directory `.tmp/` (throwaway decklists, Scryfall downloads, live
+renders of other agents); only read files there when the task points you to them.
 
 Load the skills that match the changed area (`go-conventions`, `render-7ed`,
 `angular-conventions`, `mpc-autofill-xml`, `decklist-formats`, `scryfall-api`). For
@@ -86,7 +88,8 @@ MPC XML changes, check against the `mpc-autofill` reference repository. For
    no `~/Downloads` or CWD dependence, Angular signals and control flow, Material).
 6. **Tests:** new behavior tested, bug fixes have regression tests, unit tests need no
    browser or network (Scryfall data from fixtures). Run `go test ./...`.
-7. **Scope:** no unrelated changes, no leftover debug or throwaway files, TODOs or
+7. **Scope:** no unrelated changes, no leftover debug or throwaway files outside
+   `.tmp/`, no code, test or doc that reads from or points to `.tmp/`, TODOs or
    commented-out code, no secrets, nothing under `projects/`, `frontend/dist`, assets
    or other protected paths.
 8. **External services:** nothing that hammers api.scryfall.com (unbounded workers,
@@ -96,7 +99,16 @@ MPC XML changes, check against the `mpc-autofill` reference repository. For
 10. **Agent config:** if `opencode.json` or `.opencode/agents/*` changed, every shell
     command named in an agent prompt is allowed by that agent's `shell` rules, rule
     order is right (last match wins), and no allowed pattern can write files or run
-    arbitrary programs.
+    arbitrary programs. `rm`, `curl` and live `go run` rules must stay confined to
+    `.tmp/` (one path, nothing after it; `..`, `~`, `$`, backticks, redirections,
+    `|`, `&`, `;`, `(`, `{`, `[`, tabs, newlines, quotes in paths and a `/.` below
+    `.tmp/` denied), `go run`
+    to fixed flag forms with the `.tmp/` decklist as first positional argument, and
+    `curl` to the Scryfall hosts with `-g`. Matching (`Wildcard.match` in opencode):
+    `*` is any text incl. spaces and newlines, `?` is any single character, `\` is
+    turned into `/` in both command and pattern (so never write `\` in a rule), and a
+    trailing ` *` is optional (`git status *` matches `git status`): a deny meant as
+    "something follows" must end in `**`, not ` *`.
 
 ## Report format
 

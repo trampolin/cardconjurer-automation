@@ -95,8 +95,12 @@ Dependencies: zap, `golang.org/x/image`, `srwiley/oksvg` + `rasterx` (renderer),
 - Integration tests: first line `//go:build integration`; skip unless their env var
   is set; 1 worker, 1-3 cards; they need explicit user approval to run
   (`<ENV_VAR>=... go test -tags integration <pkgs>`). None exist at the moment.
-- Agents cannot delete files: do not leave throwaway test files behind; list
-  anything stale under "Files to delete".
+- Agents can delete files only in the gitignored scratch directory `.tmp/`: put
+  throwaway files (sample decklists, downloads, preview renders; output of opt-in
+  generators via an absolute path, since `go test` runs in the package directory)
+  into `.tmp/<task>/`, never into the source tree. Go ignores `.tmp/` in `./...`; no
+  code or test may reference it. List anything stale outside `.tmp/` under "Files to
+  delete".
 
 ## Checks before done
 
