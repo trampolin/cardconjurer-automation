@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { MatCheckboxHarness } from '@angular/material/checkbox/testing';
 import { MatSelectHarness } from '@angular/material/select/testing';
 import { Router, provideRouter } from '@angular/router';
 import { makeJob } from '../../core/api/testing';
@@ -156,6 +157,32 @@ describe('NewRun', () => {
     const body = submit().request.body as FormData;
     expect(body.get('decklistText')).toBe('1,Sol Ring,c21,263');
     expect(body.has('decklist')).toBeFalse();
+  });
+
+  it('sends artistLine false by default', async () => {
+    spyOn(router, 'navigate').and.resolveTo(true);
+    type('project', 'deck');
+    type('decklist-text', 'x');
+    const box = await TestbedHarnessEnvironment.loader(fixture).getHarness(
+      MatCheckboxHarness.with({ label: 'Artist line' }),
+    );
+    expect(await box.isChecked()).toBeFalse();
+    const req = submit();
+    expect((req.request.body as FormData).get('artistLine')).toBe('false');
+    req.flush(makeJob(), { status: 202, statusText: 'Accepted' });
+  });
+
+  it('sends artistLine true when the checkbox is checked', async () => {
+    spyOn(router, 'navigate').and.resolveTo(true);
+    type('project', 'deck');
+    type('decklist-text', 'x');
+    const box = await TestbedHarnessEnvironment.loader(fixture).getHarness(
+      MatCheckboxHarness.with({ label: 'Artist line' }),
+    );
+    await box.check();
+    const req = submit();
+    expect((req.request.body as FormData).get('artistLine')).toBe('true');
+    req.flush(makeJob(), { status: 202, statusText: 'Accepted' });
   });
 
   it('shows the job_running message with a link to the running job', () => {

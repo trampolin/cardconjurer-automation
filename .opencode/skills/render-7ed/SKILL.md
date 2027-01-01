@@ -45,7 +45,11 @@ img, err := render.Render(card, art)     // shared default renderer
 - `art` may be nil (art box filled dark gray). Art is cover-fit and centered (sagas:
   into the tall saga art box). For split cards `art` must be nil (`ErrInvalidCard`
   otherwise); their art comes from `WithSplitArt`.
-- Options: `WithoutBottomLine()`, `WithArtFill(color)` (nil ignored),
+- Options: `WithoutBottomLine()`, `WithoutArtistLine()` (omits the `Illus. <artist>`
+  line on every layout, both split halves included; nothing else moves, the bottom
+  line stays at its position; without the option the line is drawn when `Card.Artist`
+  is set. The CLI and the API pass it unless `--artist-line` / `artistLine` is set, so
+  the line is off by default there), `WithArtFill(color)` (nil ignored),
   `WithDarkTextOnWhite()` (black title/type/P/T/artist/bottom, no shadow, only frame
   letter `w` and `c`, not artifacts or lands; also on the white and colorless saga frames;
   on a hybrid frame with a white half only the fields over the white half turn black,
@@ -304,8 +308,8 @@ and Rooms. Aftermath (card keyword `Aftermath`) and 3+ halves fail with
   (Assure `{G/W}{G/W}` blended, Assemble `{4}{G}{W}` gold).
 - Footer: each half has its own `Illus.` line; the bottom text is the outer
   `BottomLine`, drawn once on the second (top) half; `WithoutBottomLine()` removes it.
-  Other options (`WithDarkTextOnWhite`, `WithModernTapSymbol`, `WithArtFill`) apply to
-  both halves.
+  Other options (`WithoutArtistLine`, `WithDarkTextOnWhite`, `WithModernTapSymbol`,
+  `WithArtFill`) apply to both halves.
 - Art: `WithSplitArt(first, second)`. The pipeline uses custom artwork by half name,
   else `pkg/scryfall.SplitArtHalves` cuts the card's top-level `art_crop` (one wide
   upright image, first half's art left, second right; live-checked on Fire // Ice, no
@@ -451,8 +455,9 @@ retro saga (`packOldSaga.js` + `versionSaga.js`). Decisions and history:
   (banner boundary via `bannerRightEdges`, reminder column, blade edge function and
   divider start), `sagadivider_edge_test.go` (blade edge monotone and continuous,
   divider start never on the blade incl. grown reminders, other output sizes, rendered
-  divider touches the blade), `titlegap_test.go`; shared helpers in
-  `testhelpers_test.go`; the opt-in frame generator `sagaframe_gen_test.go`.
+  divider touches the blade), `titlegap_test.go`, `artistline_test.go`
+  (`WithoutArtistLine` is pixel-identical to an empty artist on every layout); shared
+  helpers in `testhelpers_test.go`; the opt-in frame generator `sagaframe_gen_test.go`.
 - Goldens: `testdata/golden/<name>.png`, stored at half resolution (822 x 1122,
   exact 2x2 box average). Compare: per-channel tolerance 8, at most 0.05% differing
   pixels. Synthetic art (gradient, 100 px grid, red border, diagonal) shows cropping.

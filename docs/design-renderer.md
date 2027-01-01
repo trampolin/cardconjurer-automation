@@ -59,6 +59,7 @@ golden images.
 | New CLI flags | `--dark-text-on-white` (default off), `--modern-tap` (default off = old-style tap), `--bottom-text` (default `Proxy - not for sale`), `--scryfall-cache` (default `os.UserCacheDir()/cardconjurer-automation/scryfall`). |
 | Live check | After the change, the tester may run one CLI run against Scryfall with 1-3 cards into a temp dir. |
 | Dark text scope (user, 2027-01-01) | `--dark-text-on-white` / `WithDarkTextOnWhite` applies to the white frame `w` and to the colorless non-artifact frame `c` (normal cards, planeswalkers, DFC faces, split halves, the colorless saga frame). Artifacts (`a`) and lands (`l`, incl. colorless lands) keep white text. Flag and option names stay unchanged. |
+| Artist line (user, 2027-01-01) | The `Illus. <artist>` line is optional and **off by default** in the CLI (`--artist-line` turns it on) and the web UI (checkbox "Artist line", API field `artistLine`, saved in `settings.json`; a missing key means off, so older projects re-render without it). When off, the bottom line stays at its position (1933/2100); the artist line's spot stays empty. Applies to every layout (normal, planeswalker, DFC faces, both split halves, sagas). In `pkg/render` the line stays drawn by default and `WithoutArtistLine()` omits it, so existing goldens are unchanged. |
 
 ### Name-list decklists (user, 2027-01-01)
 

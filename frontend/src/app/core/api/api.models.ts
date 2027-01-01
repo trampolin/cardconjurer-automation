@@ -14,6 +14,7 @@ export interface JobOptions {
   skipExisting: boolean;
   darkTextOnWhite: boolean;
   modernTap: boolean;
+  artistLine: boolean;
   bottomText: string | null;
   cardsFilter: string;
   workers: number;
@@ -135,6 +136,7 @@ export interface CreateJobRequest {
   skipExisting: boolean;
   darkTextOnWhite: boolean;
   modernTap: boolean;
+  artistLine: boolean;
   bottomText: string;
   cardsFilter: string;
   workers: number;

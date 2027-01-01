@@ -316,7 +316,7 @@ func buildTexts(c Card, o options, spec frameSpec, basic bool) ([]fieldText, err
 		artBoxF, botBoxF = sagaFooterBox(artistBox), sagaFooterBox(bottomBox)
 	}
 
-	if artist := strings.TrimSpace(c.Artist); artist != "" {
+	if artist := strings.TrimSpace(c.Artist); artist != "" && !o.noArtistLine {
 		p, err := one("Illus. "+artist, false)
 		if err != nil {
 			return nil, err

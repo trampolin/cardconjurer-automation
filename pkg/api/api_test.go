@@ -567,11 +567,14 @@ func TestBottomTextAndRenderOptions(t *testing.T) {
 		wantOpts  int
 		wantReply *string
 	}{
-		{"absent", nil, "", 0, strp(render.DefaultBottomLine)},
-		{"empty", []part{text("bottomText", "")}, "", 1, nil},
-		{"whitespace", []part{text("bottomText", "  \t")}, "", 1, nil},
-		{"custom", []part{text("bottomText", "Made at home")}, "Made at home", 0, strp("Made at home")},
-		{"dark and modern", []part{text("darkTextOnWhite", "true"), text("modernTap", "true"), text("skipExisting", "false")}, "", 2, strp(render.DefaultBottomLine)},
+		{"absent", nil, "", 1, strp(render.DefaultBottomLine)},
+		{"empty", []part{text("bottomText", "")}, "", 2, nil},
+		{"whitespace", []part{text("bottomText", "  \t")}, "", 2, nil},
+		{"custom", []part{text("bottomText", "Made at home")}, "Made at home", 1, strp("Made at home")},
+		{"dark and modern", []part{text("darkTextOnWhite", "true"), text("modernTap", "true"), text("skipExisting", "false")}, "", 3, strp(render.DefaultBottomLine)},
+		{"artist line", []part{text("artistLine", "true")}, "", 0, strp(render.DefaultBottomLine)},
+		{"artist line false", []part{text("artistLine", "false")}, "", 1, strp(render.DefaultBottomLine)},
+		{"artist line blank", []part{text("artistLine", "  ")}, "", 1, strp(render.DefaultBottomLine)},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -985,8 +988,8 @@ func TestEmptyOptionValuesMeanDefault(t *testing.T) {
 	e.rf.mu.Lock()
 	defer e.rf.mu.Unlock()
 	for _, n := range e.rf.optCounts {
-		if n != 0 {
-			t.Errorf("render options = %d, want 0 (booleans default to false)", n)
+		if n != 1 {
+			t.Errorf("render options = %d, want 1 (no artist line; booleans default to false)", n)
 		}
 	}
 }

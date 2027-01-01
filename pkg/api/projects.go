@@ -29,6 +29,7 @@ type projectJSON struct {
 type settingsFile struct {
 	DarkTextOnWhite bool    `json:"darkTextOnWhite"`
 	ModernTap       bool    `json:"modernTap"`
+	ArtistLine      bool    `json:"artistLine"`
 	BottomText      *string `json:"bottomText"` // nil: no bottom line
 	Workers         int     `json:"workers"`
 }
@@ -37,6 +38,7 @@ func settingsFromOptions(o optionsJSON) settingsFile {
 	return settingsFile{
 		DarkTextOnWhite: o.DarkTextOnWhite,
 		ModernTap:       o.ModernTap,
+		ArtistLine:      o.ArtistLine,
 		BottomText:      o.BottomText,
 		Workers:         o.Workers,
 	}
@@ -72,6 +74,12 @@ func parseSettings(data []byte, defaultWorkers int) (s settingsFile, bad bool) {
 		var b bool
 		if json.Unmarshal(v, &b) == nil {
 			s.ModernTap = b
+		}
+	}
+	if v, ok := raw["artistLine"]; ok {
+		var b bool
+		if json.Unmarshal(v, &b) == nil {
+			s.ArtistLine = b
 		}
 	}
 	if v, ok := raw["bottomText"]; ok {
@@ -237,7 +245,7 @@ func (a *Api) handleOpenProject(w http.ResponseWriter, r *http.Request) {
 	o := &req.opts
 	o.SkipExisting = true
 	o.Workers = s.Workers
-	req.setRenderOptions(s.DarkTextOnWhite, s.ModernTap, s.BottomText)
+	req.setRenderOptions(s.DarkTextOnWhite, s.ModernTap, s.ArtistLine, s.BottomText)
 
 	// Only the two output folders may be created; nothing else is written.
 	for _, d := range []string{"artworks", "cards"} {

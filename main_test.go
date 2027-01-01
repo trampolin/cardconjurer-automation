@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -288,6 +289,36 @@ func TestUserAgentFor(t *testing.T) {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestCLIArtistLineOptions(t *testing.T) {
+	card := render.Card{Name: "Bear", TypeLine: "Creature", Artist: "Someone"}
+	draw := func(opts []render.Option) []byte {
+		img, err := render.Render(card, nil, opts...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return img.Pix
+	}
+	off := cliArtistLineOptions(false)
+	if len(off) != 1 {
+		t.Fatalf("default options = %d, want 1 (WithoutArtistLine)", len(off))
+	}
+	if on := cliArtistLineOptions(true); len(on) != 0 {
+		t.Fatalf("--artist-line options = %d, want none", len(on))
+	}
+	noArtist := card
+	noArtist.Artist = ""
+	want, err := render.Render(noArtist, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(draw(off), want.Pix) {
+		t.Error("default CLI options still draw the artist line")
+	}
+	if bytes.Equal(draw(cliArtistLineOptions(true)), want.Pix) {
+		t.Error("--artist-line does not draw the artist line")
 	}
 }
 

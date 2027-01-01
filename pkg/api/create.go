@@ -115,7 +115,7 @@ func (f *form) readPart(p *multipart.Part) *apiError {
 			return e
 		}
 		f.fields[name] = string(data)
-	case "project", "skipExisting", "darkTextOnWhite", "modernTap", "bottomText", "cardsFilter", "workers":
+	case "project", "skipExisting", "darkTextOnWhite", "modernTap", "artistLine", "bottomText", "cardsFilter", "workers":
 		data, e := readLimited(p, maxFieldBytes, name)
 		if e != nil {
 			return e
@@ -207,6 +207,9 @@ func (a *Api) parseRequest(w http.ResponseWriter, r *http.Request) (*jobRequest,
 	if o.ModernTap, e = f.parseBool("modernTap"); e != nil {
 		return nil, e
 	}
+	if o.ArtistLine, e = f.parseBool("artistLine"); e != nil {
+		return nil, e
+	}
 	o.Workers = a.cfg.DefaultWorkers
 	if v := strings.TrimSpace(f.fields["workers"]); v != "" {
 		n, convErr := strconv.Atoi(v)
@@ -223,7 +226,7 @@ func (a *Api) parseRequest(w http.ResponseWriter, r *http.Request) (*jobRequest,
 	} else if strings.TrimSpace(bt) != "" {
 		bottom = &bt
 	}
-	req.setRenderOptions(o.DarkTextOnWhite, o.ModernTap, bottom)
+	req.setRenderOptions(o.DarkTextOnWhite, o.ModernTap, o.ArtistLine, bottom)
 
 	o.CardsFilter = f.fields["cardsFilter"]
 	req.cards = all
@@ -257,15 +260,18 @@ func (a *Api) parseRequest(w http.ResponseWriter, r *http.Request) (*jobRequest,
 // setRenderOptions is the one mapping from the saved or requested options to
 // the render options and the bottom line of a job. bottom nil or whitespace
 // only means no bottom line.
-func (req *jobRequest) setRenderOptions(dark, modernTap bool, bottom *string) {
+func (req *jobRequest) setRenderOptions(dark, modernTap, artistLine bool, bottom *string) {
 	o := &req.opts
-	o.DarkTextOnWhite, o.ModernTap = dark, modernTap
+	o.DarkTextOnWhite, o.ModernTap, o.ArtistLine = dark, modernTap, artistLine
 	req.renderOpts = nil
 	if dark {
 		req.renderOpts = append(req.renderOpts, render.WithDarkTextOnWhite())
 	}
 	if modernTap {
 		req.renderOpts = append(req.renderOpts, render.WithModernTapSymbol())
+	}
+	if !artistLine {
+		req.renderOpts = append(req.renderOpts, render.WithoutArtistLine())
 	}
 	o.BottomText, req.bottomLine, req.noBottomLine = nil, "", false
 	if bottom == nil || strings.TrimSpace(*bottom) == "" {

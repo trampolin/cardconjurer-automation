@@ -148,18 +148,18 @@ func TestCreateJobWritesSettings(t *testing.T) {
 	}{
 		{
 			name: "defaults",
-			want: "{\n  \"darkTextOnWhite\": false,\n  \"modernTap\": false,\n  \"bottomText\": \"" +
+			want: "{\n  \"darkTextOnWhite\": false,\n  \"modernTap\": false,\n  \"artistLine\": false,\n  \"bottomText\": \"" +
 				render.DefaultBottomLine + "\",\n  \"workers\": 3\n}\n",
 		},
 		{
 			name:  "custom",
-			parts: []part{text("darkTextOnWhite", "true"), text("modernTap", "true"), text("bottomText", "Mine"), text("workers", "2")},
-			want:  "{\n  \"darkTextOnWhite\": true,\n  \"modernTap\": true,\n  \"bottomText\": \"Mine\",\n  \"workers\": 2\n}\n",
+			parts: []part{text("darkTextOnWhite", "true"), text("modernTap", "true"), text("artistLine", "true"), text("bottomText", "Mine"), text("workers", "2")},
+			want:  "{\n  \"darkTextOnWhite\": true,\n  \"modernTap\": true,\n  \"artistLine\": true,\n  \"bottomText\": \"Mine\",\n  \"workers\": 2\n}\n",
 		},
 		{
 			name:  "no bottom line",
 			parts: []part{text("bottomText", "  ")},
-			want:  "{\n  \"darkTextOnWhite\": false,\n  \"modernTap\": false,\n  \"bottomText\": null,\n  \"workers\": 3\n}\n",
+			want:  "{\n  \"darkTextOnWhite\": false,\n  \"modernTap\": false,\n  \"artistLine\": false,\n  \"bottomText\": null,\n  \"workers\": 3\n}\n",
 		},
 	}
 	for _, tc := range cases {
@@ -170,6 +170,45 @@ func TestCreateJobWritesSettings(t *testing.T) {
 			e.waitDone(v.ID)
 			if got := e.readFile(filepath.Join(e.dir, "deck", "settings.json")); got != tc.want {
 				t.Errorf("settings.json = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestOpenProjectArtistLine(t *testing.T) {
+	cases := []struct {
+		name     string
+		settings string
+		want     bool
+		wantOpts int
+	}{
+		{"missing key", `{"workers": 2}`, false, 1},
+		{"true", `{"artistLine": true}`, true, 0},
+		{"false", `{"artistLine": false}`, false, 1},
+		{"wrong type", `{"artistLine": "yes"}`, false, 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t, envOpts{})
+			e.mkProject("deck", deck2, time.Now())
+			if err := os.WriteFile(filepath.Join(e.dir, "deck", "settings.json"), []byte(tc.settings), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			v := e.openOK("deck")
+			e.waitDone(v.ID)
+			var raw struct {
+				Options struct {
+					ArtistLine bool `json:"artistLine"`
+				} `json:"options"`
+			}
+			decodeJSON(t, e.get("/api/jobs/"+v.ID), &raw)
+			if raw.Options.ArtistLine != tc.want {
+				t.Errorf("artistLine = %v, want %v", raw.Options.ArtistLine, tc.want)
+			}
+			for i, n := range e.rf.optCounts {
+				if n != tc.wantOpts {
+					t.Errorf("render %d got %d options, want %d", i, n, tc.wantOpts)
+				}
 			}
 		})
 	}
@@ -289,8 +328,8 @@ func TestOpenProject(t *testing.T) {
 			t.Errorf("options = %+v", raw.Options)
 		}
 		for i, n := range e.rf.optCounts {
-			if n != 1 {
-				t.Errorf("render %d got %d options, want 1 (dark text)", i, n)
+			if n != 2 {
+				t.Errorf("render %d got %d options, want 2 (dark text, no artist line)", i, n)
 			}
 		}
 	})

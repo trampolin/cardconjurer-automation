@@ -20,6 +20,7 @@ func TestEdgeInvalidOptions(t *testing.T) {
 		{"workers negative", []part{text("workers", "-1")}, codeInvalidOption},
 		{"workers float", []part{text("workers", "1.5")}, codeInvalidOption},
 		{"bool yes", []part{text("modernTap", "yes")}, codeInvalidOption},
+		{"artistLine yes", []part{text("artistLine", "yes")}, codeInvalidOption},
 		{"bool TRUE", []part{text("skipExisting", "TRUE")}, codeInvalidOption},
 		{"filter matches nothing", []part{text("cardsFilter", "Nope")}, codeInvalidOption},
 		{"cardback text named png", []part{file("cardback", "x.png", []byte("hello world"))}, codeInvalidCardback},

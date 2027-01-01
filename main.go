@@ -78,6 +78,15 @@ func userAgentFor(info *debug.BuildInfo, ok bool) string {
 	return "cardconjurer-automation/" + v
 }
 
+// cliArtistLineOptions returns the render options for the --artist-line flag: the
+// line is off unless the flag is set.
+func cliArtistLineOptions(artistLine bool) []render.Option {
+	if artistLine {
+		return nil
+	}
+	return []render.Option{render.WithoutArtistLine()}
+}
+
 // bottomLineSettings turns the --bottom-text flag into the pipeline settings.
 // set is whether the flag was given explicitly: an explicit empty value means
 // no bottom line, a flag that was not given keeps the renderer default.
@@ -268,6 +277,7 @@ func run() int {
 	cardback := flag.String("cardback", "", "Path to the common cardback image used for all slots without their own back (optional)")
 	darkText := flag.Bool("dark-text-on-white", false, "Draw black text instead of white on white and colorless (non-artifact) cards")
 	modernTap := flag.Bool("modern-tap", false, "Use the modern tap symbol instead of the old-style one")
+	artistLine := flag.Bool("artist-line", false, "Draw the 'Illus. <artist>' line")
 	bottomText := flag.String("bottom-text", render.DefaultBottomLine, "Text of the second bottom line; an explicitly empty or whitespace-only value omits it")
 	scryfallCache := flag.String("scryfall-cache", "", "Scryfall cache directory (default: <user cache dir>/cardconjurer-automation/scryfall)")
 	flag.Parse()
@@ -360,6 +370,7 @@ func run() int {
 	if *modernTap {
 		renderOpts = append(renderOpts, render.WithModernTapSymbol())
 	}
+	renderOpts = append(renderOpts, cliArtistLineOptions(*artistLine)...)
 
 	// First signal: graceful stop (before rendering starts it ends the lookup).
 	// Second signal: cancel the context (hard). Third signal: default Go

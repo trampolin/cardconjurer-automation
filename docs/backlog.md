@@ -121,6 +121,10 @@ server and browser.
 | 62 | L | Docker (`make start`): image build, start, `/api/defaults`, `/` and a clean stop are verified; a real render job in the container is not (Scryfall cache writes into the `/cache` volume as the host UID, PNG/XML ownership in `projects/`, XML paths usable by MPC Autofill on the host). Base images pinned by tag, not digest; `hadolint` not run (not installed). | `deploy/`, `Makefile` |
 | 88 | L | Open project (2027-01-01), review nits left open: `setRenderOptions` has an unneeded special case that leaves the pipeline's bottom line empty when the text equals the default (same output); after an open fails with `not_found` and the list reload also fails, the select stays enabled with the stale list next to the Retry error (a second open gives 404 again). The CLI does not read or write `settings.json`, so a project rendered only by the CLI opens with default options. | `pkg/api/create.go` (`setRenderOptions`), `frontend/src/app/features/new-run/new-run.ts`, `main.go` |
 
+- Artist line (2027-01-01): the `Illus. <artist>` line is optional and off by default
+  (`--artist-line`, API `artistLine`, form checkbox "Artist line"; decision in
+  `docs/design-renderer.md`). Live-checked in the CLI (off); the checkbox has not been
+  tried in a real browser.
 - `frontend/dist` is a stale starter build until `npm run build` is run.
 - Open decision: URL import from Moxfield/Archidekt (unofficial APIs) vs CSV upload only.
 - Name-list decklists (2027-01-01): CLI and web UI accept a plain list of card names;

@@ -52,6 +52,7 @@ permissions:
   - { action: shell, resource: "go run . --workers 1 --dark-text-on-white .tmp/*", effect: allow }
   - { action: shell, resource: "go run . --workers 1 --modern-tap .tmp/*", effect: allow }
   - { action: shell, resource: "go run . --workers 1 --dark-text-on-white --modern-tap .tmp/*", effect: allow }
+  - { action: shell, resource: "go run . --workers 1 --artist-line .tmp/*", effect: allow }
 
   - { action: shell, resource: "git *--output*", effect: deny }
   - { action: shell, resource: "git *--no-index*", effect: deny }

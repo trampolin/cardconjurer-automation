@@ -123,6 +123,7 @@ func (f Face) validate() error {
 
 type options struct {
 	noBottomLine    bool
+	noArtistLine    bool
 	artFill         color.Color
 	darkTextOnWhite bool
 	modernTap       bool
@@ -141,6 +142,14 @@ type Option func(*options)
 // WithoutBottomLine omits the second bottom line (the artist line is still drawn).
 func WithoutBottomLine() Option {
 	return func(o *options) { o.noBottomLine = true }
+}
+
+// WithoutArtistLine omits the "Illus. <artist>" line on every layout (both halves of a
+// split card included). Nothing else moves: the bottom line stays where it is and the
+// artist line's spot stays empty. Without this option the line is drawn when
+// Card.Artist is set.
+func WithoutArtistLine() Option {
+	return func(o *options) { o.noArtistLine = true }
 }
 
 // WithArtFill sets the color of the art box when no art is given (default: dark gray).

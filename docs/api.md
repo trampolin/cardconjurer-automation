@@ -10,7 +10,7 @@ in the same change.
 |---|---|
 | Start | `serve` subcommand: `go run . serve [flags]`. The CLI (`go run . [flags] deck.csv`) keeps working unchanged. |
 | Files of a web run | The UI asks for a project name. The server writes `<projects-dir>/<project>/<project>.csv` and uses `<project>/artworks/` and `<project>/cards/` exactly like the CLI does for a CSV in that folder; the XML order is `<project>/<project>.xml`. Re-using a name overwrites the CSV, so custom artworks can be dropped into `artworks/` and the run repeated. |
-| Form | Decklist as multiline text or CSV file upload; project name; checkboxes Skip existing, Dark text on white, Modern tap symbol; text fields Bottom text and Cards filter; number Workers; Cardback image upload. RUN button. |
+| Form | Decklist as multiline text or CSV file upload; project name; checkboxes Skip existing, Dark text on white, Modern tap symbol, Artist line (since 2027-01-01, default off); text fields Bottom text and Cards filter; number Workers; Cardback image upload. RUN button. |
 | While running | Live progress via Server-Sent Events: progress bar, per-card status, Stop button (graceful stop). |
 | Results page | Summary counts, Download XML, thumbnail grid of all available (rendered or skipped) cards; clicking a thumbnail opens the full-size PNG (since 2027-01-01: the card modal). |
 | Live grid (2026-12-31, replaces the separate progress list and results grid) | The card grid shows every card from the moment the job page opens and fills in as SSE `card` events arrive. Pending cards: card-shaped grey placeholder tile with name, set and collector number plus a spinner (no queued/rendering distinction; the API has none). Rendered and skipped cards: the thumbnail with a small checkmark badge in the bottom right corner. Failed cards: the placeholder tile with the error message on it and an error badge in the bottom right corner. Not processed cards: dimmed placeholder without a spinner and a small "not processed" badge. The per-card text status list is removed. |
@@ -19,7 +19,7 @@ in the same change.
 | Choosing a version (2027-01-01) | Switches the printing: the row's set and collector number become the chosen printing, so art, artist and flavor text come from it. The card is re-rendered, the row in `<project>.csv` is updated, the PNG gets its new file name (the old one is removed) and the XML order is rewritten, so a later run keeps the choice. |
 | Name-list decklists (2027-01-01) | The decklist (text or upload) may also be a plain list of card names, one per line, optional count (`4 Forest`, `4x Forest`, `Sol Ring`), optional pinned printing (`1 Sol Ring (C21) 263`), comments and section headers. The format is detected automatically. Lines without a pinned printing get the **oldest paper printing** (details in "Decklist formats" below). The lookup runs inside the job (RUN returns at once); unknown names fail only their own card. |
 | Open a project (2027-01-01) | The form page `/` has an "Open project" dropdown listing the project folders that have a `<name>/<name>.csv`, newest first. Selecting one opens its card grid at once: the server starts a job on that CSV with Skip existing forced on, so cards already on disk show up as done right away, missing cards are rendered and the XML order is rewritten. The card modal (versions, artwork) works as after any run. |
-| Project settings (2027-01-01) | Each web run saves its render options (dark text on white, modern tap, bottom text, workers) in `<project>/settings.json`; opening a project uses them. Projects without the file (older runs, CLI runs) open with the defaults. |
+| Project settings (2027-01-01) | Each web run saves its render options (dark text on white, modern tap, artist line, bottom text, workers) in `<project>/settings.json`; opening a project uses them. Projects without the file (older runs, CLI runs) open with the defaults. |
 | Stamped printings (user, 2027-01-01) | Printings with a date stamp (prerelease/release promos) or a promo-pack planeswalker stamp show the stamp in the art, so they are avoided everywhere: a stamped printing is replaced by the oldest unstamped paper printing of the same card with the **same artwork**, if one exists. This applies to explicitly named printings too (CSV rows, `(SET) 123` pins, a version chosen in the card modal) and changes the row in the project CSV. Details in "Stamped printings" below. |
 | Custom artwork in the modal (2027-01-01) | Per face: upload a PNG or JPEG (saved as `artworks/<face name>.png`, the file the pipeline looks for) or clear the existing custom artwork; both re-render the card. Custom artwork keeps winning over Scryfall art, so choosing a version on a card with custom artwork changes printing data (artist, flavor) but not the art; the modal says so (orchestrator assumption, not asked). |
 
@@ -259,6 +259,7 @@ and card edits use it like any CSV.
     "skipExisting": false,
     "darkTextOnWhite": false,
     "modernTap": false,
+    "artistLine": false,
     "bottomText": "Proxy - not for sale",
     "cardsFilter": "",
     "workers": 8,
@@ -286,6 +287,7 @@ and card edits use it like any CSV.
   lookup plus the stamp check, for a CSV job the stamp check only (see "Stamped
   printings"; usually short, one cached batch lookup). Rendering starts after that.
   False once the job is `done`.
+- `options.artistLine`: whether the `Illus. <artist>` line is drawn (default `false`).
 - `options.bottomText`: the effective text; `null` means the bottom line is omitted.
 - `options.cardback`: file name of the cardback in the project folder that is used for
   the XML order, or `null` for none (see `POST /api/jobs`).
@@ -425,7 +427,7 @@ One openable project folder, as listed by `GET /api/projects`:
 `POST /api/projects/{name}/open`. Not read or written by the CLI.
 
 ```json
-{ "darkTextOnWhite": false, "modernTap": false, "bottomText": "Proxy - not for sale", "workers": 8 }
+{ "darkTextOnWhite": false, "modernTap": false, "artistLine": false, "bottomText": "Proxy - not for sale", "workers": 8 }
 ```
 
 - The values of the run that wrote it, with the meaning of `Job.options`:
@@ -434,7 +436,9 @@ One openable project folder, as listed by `GET /api/projects`:
   uses no filter, and reuses the cardback file in the folder).
 - Reading is lenient: a missing file means all defaults (`Defaults`, bottom text
   `render.DefaultBottomLine`); a file that cannot be read or parsed means all
-  defaults plus a logged warning; a missing key means the default of that key;
+  defaults plus a logged warning; a missing key means the default of that key
+  (so a file written before `artistLine` existed opens without the artist line, user
+  decision 2027-01-01);
   `workers` outside 1..64 means `Defaults.workers`. It never fails the request.
 - Written atomically, pretty-printed with a trailing newline; unknown keys are not
   kept.
@@ -443,7 +447,7 @@ One openable project folder, as listed by `GET /api/projects`:
 
 Changing a card after its job finished: choosing another printing, uploading or
 clearing custom artwork. Each edit re-renders that one card synchronously (like a
-one-card run with the job's options: dark text, modern tap, bottom text; never
+one-card run with the job's options: dark text, modern tap, artist line, bottom text; never
 skipped), then responds with the updated `Job`.
 
 Preconditions, checked in this order before anything is changed:
@@ -542,6 +546,7 @@ Starts a job. `Content-Type: multipart/form-data`.
 | `skipExisting` | text `true`/`false` | no, default `false` | `--skip-existing` |
 | `darkTextOnWhite` | text `true`/`false` | no, default `false` | `--dark-text-on-white`: black text on white and colorless non-artifact cards (not artifacts or lands) |
 | `modernTap` | text `true`/`false` | no, default `false` | `--modern-tap` |
+| `artistLine` | text `true`/`false` | no, default `false` | `--artist-line`: draw the `Illus. <artist>` line |
 | `bottomText` | text | no | Field absent: default text. Present but empty or whitespace only: no bottom line. Otherwise the text |
 | `cardsFilter` | text | no | Comma-separated front-face names, trimmed, exact match like `--cards-filter`; empty = all cards |
 | `workers` | text integer | no, default `Defaults.workers` | 1..64 |

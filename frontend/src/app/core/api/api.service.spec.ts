@@ -15,6 +15,7 @@ describe('ApiService', () => {
     skipExisting: true,
     darkTextOnWhite: false,
     modernTap: false,
+    artistLine: false,
     bottomText: '',
     cardsFilter: 'A, B',
     workers: 3,
@@ -82,11 +83,19 @@ describe('ApiService', () => {
     expect(body.get('skipExisting')).toBe('true');
     expect(body.get('darkTextOnWhite')).toBe('false');
     expect(body.get('modernTap')).toBe('false');
+    expect(body.get('artistLine')).toBe('false');
     expect(body.has('bottomText')).toBeTrue();
     expect(body.get('bottomText')).toBe('');
     expect(body.get('cardsFilter')).toBe('A, B');
     expect(body.get('workers')).toBe('3');
     expect(body.has('cardback')).toBeFalse();
+    req.flush(makeJob(), { status: 202, statusText: 'Accepted' });
+  });
+
+  it('posts artistLine true when checked', () => {
+    api.createJob({ ...base, artistLine: true }).subscribe();
+    const req = http.expectOne('/api/jobs');
+    expect((req.request.body as FormData).get('artistLine')).toBe('true');
     req.flush(makeJob(), { status: 202, statusText: 'Accepted' });
   });
 

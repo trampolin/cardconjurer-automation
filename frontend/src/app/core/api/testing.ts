@@ -49,6 +49,7 @@ export function makeJob(over: Partial<Job> = {}): Job {
       skipExisting: false,
       darkTextOnWhite: false,
       modernTap: false,
+      artistLine: false,
       bottomText: 'x',
       cardsFilter: '',
       workers: 2,

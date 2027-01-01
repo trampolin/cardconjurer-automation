@@ -59,6 +59,7 @@ export class ApiService {
     form.append('skipExisting', String(req.skipExisting));
     form.append('darkTextOnWhite', String(req.darkTextOnWhite));
     form.append('modernTap', String(req.modernTap));
+    form.append('artistLine', String(req.artistLine));
     form.append('bottomText', req.bottomText);
     form.append('cardsFilter', req.cardsFilter);
     form.append('workers', String(req.workers));

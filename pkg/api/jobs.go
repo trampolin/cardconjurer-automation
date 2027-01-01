@@ -31,6 +31,7 @@ type optionsJSON struct {
 	SkipExisting    bool    `json:"skipExisting"`
 	DarkTextOnWhite bool    `json:"darkTextOnWhite"`
 	ModernTap       bool    `json:"modernTap"`
+	ArtistLine      bool    `json:"artistLine"`
 	BottomText      *string `json:"bottomText"`
 	CardsFilter     string  `json:"cardsFilter"`
 	Workers         int     `json:"workers"`

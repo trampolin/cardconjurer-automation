@@ -43,7 +43,7 @@ Supported Scryfall layouts: `normal` (incl. planeswalkers), `transform` and `mod
 (retro saga frame, also Saga faces of DFCs and creature sagas). Other
 layouts, aftermath and split cards with 3+ halves fail clearly (`docs/special-layouts.md`).
 
-CLI: `go run . [--workers N] [--skip-existing] [--cards-filter "A,B"] [--cardback back.png] [--input artworks/] [--output cards/] [--dark-text-on-white] [--modern-tap] [--bottom-text "..."] [--scryfall-cache dir] path/to/deck.csv|deck.txt`
+CLI: `go run . [--workers N] [--skip-existing] [--cards-filter "A,B"] [--cardback back.png] [--input artworks/] [--output cards/] [--dark-text-on-white] [--modern-tap] [--artist-line] [--bottom-text "..."] [--scryfall-cache dir] path/to/deck.csv|deck.txt`
 (the decklist is the 4-column CSV or a plain name list such as `4 Forest` / `Sol Ring`,
 rules in `docs/api.md`, "Decklist formats"; `--workers` defaults to the number of CPUs; `--bottom-text` defaults to
 `Proxy - not for sale`, an explicit empty or whitespace-only value omits the line; `--scryfall-cache`
