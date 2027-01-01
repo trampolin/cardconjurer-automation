@@ -37,7 +37,10 @@ const (
 
 	// The banner's curve needs room: its right edge (measured from the saga frames, see
 	// sagabanner_test.go) is left of x 0.08 above y 0.238, then runs right to x 0.1227 at
-	// y 0.2857 and stays at x <= 0.1247 below. The reminder column starts at x 0.1 (150 px
+	// y 0.2857 and stays at x <= 0.1247 below. More exactly (last blade pixel at 1500 x
+	// 2100): x 187 down to row 615, 183 from row 643 to row 1649 (a run of about one pixel per
+	// 7 rows between), then a taper to the tip, x 136 at row 1734 (see sagaBladeEdge).
+	// The reminder column starts at x 0.1 (150 px
 	// at 1500), where the edge is at x 143 at y 0.2619 and at x 149 at y 0.2667. The
 	// reminder keeps that column only when the whole block ends above this y; otherwise
 	// the whole block uses the chapter text column (x 0.1447, 30 px clear of the banner).
@@ -50,9 +53,8 @@ const (
 	sagaSize          = 0.0305 // chapter font size
 	sagaTextGap       = 0.5    // minimum gap between chapter text and a divider, times font size
 
-	sagaDividerX = 0.1114
-	sagaDividerW = 0.3727
-	sagaDividerH = 0.0029
+	sagaDividerRight = 0.4841 // right end of the dividers (726 px at 1500)
+	sagaDividerH     = 0.0029
 
 	// Chapter markers: hexagons 0.0787 W x 0.0629 H from x 0.05, stacked 0.0716 H apart.
 	sagaMarkerX       = 0.05
@@ -400,6 +402,46 @@ func (e *env) sagaSolve(b *sagaBody) (sagaPlan, error) {
 	return plan, nil
 }
 
+// Blade breakpoints (fractions of the card; pixels at 1500 x 2100 in brackets). The x
+// values are the first pixel right of the blade's outer outline, measured by
+// bannerRightEdges (sagabanner_test.go): 188 down to row ~607, a linear run to 184 at row
+// 643 (passing 187 at row 616), 184 down to row 1649, then a linear taper to the tip, 137 at row 1734.
+const (
+	sagaBladeY0, sagaBladeX0 = 0.28900, 0.12533 // row 606.9, x 188 (the run passes 187 at row 616)
+	sagaBladeY1, sagaBladeX1 = 0.30619, 0.12266 // row 643, x 184
+	sagaBladeY2, sagaBladeX2 = 0.78524, 0.12266 // row 1649, x 184
+	sagaBladeY3, sagaBladeX3 = 0.82571, 0.09133 // row 1734, x 137
+)
+
+// sagaBladeEdge returns where the saga frames' sword-shaped banner ends on the right at
+// height y (fraction of H): the x (fraction of W) of the first pixel right of its
+// outline. It never increases with y.
+func sagaBladeEdge(y float64) float64 {
+	lerp := func(y0, x0, y1, x1 float64) float64 { return x0 + (x1-x0)*(y-y0)/(y1-y0) }
+	switch {
+	case y <= sagaBladeY0:
+		return sagaBladeX0
+	case y < sagaBladeY1:
+		return lerp(sagaBladeY0, sagaBladeX0, sagaBladeY1, sagaBladeX1)
+	case y <= sagaBladeY2:
+		return sagaBladeX1
+	case y < sagaBladeY3:
+		return lerp(sagaBladeY2, sagaBladeX2, sagaBladeY3, sagaBladeX3)
+	}
+	return sagaBladeX3
+}
+
+// sagaDividerX0 returns the left pixel of a divider covering rows top .. top+th-1: the
+// first pixel right of the blade on all of them (the edge never increases downwards, so
+// the top row decides; the loop keeps that independent of the curve's shape).
+func sagaDividerX0(top, th, w, h int) int {
+	edge := 0.0
+	for y := top; y < top+th; y++ {
+		edge = max(edge, sagaBladeEdge(float64(y)/float64(h)))
+	}
+	return int(math.Ceil(edge * float64(w)))
+}
+
 // drawLayout draws laid-out text in black; x is the left edge of the text box and top the
 // top of the first line.
 func (e *env) drawLayout(dst *image.RGBA, lay layoutResult, x, top, size float64) error {
@@ -457,12 +499,12 @@ func (e *env) drawSaga(dst, tex *image.RGBA, b *sagaBody) error {
 
 	// A divider above every block (the first one separates the reminder from the
 	// chapters), drawn before the markers so the markers cover its left end.
-	x0 := int(math.Round(sagaDividerX * W))
-	x1 := int(math.Round((sagaDividerX + sagaDividerW) * W))
+	x1 := int(math.Round(sagaDividerRight * W))
 	t := max(1, int(math.Round(sagaDividerH*H)))
 	line := image.NewUniform(color.NRGBA{0x30, 0x2a, 0x22, 0x90})
 	for _, top := range plan.tops {
 		y := int(math.Round(top)) - t/2
+		x0 := sagaDividerX0(y, t, e.w, e.h)
 		draw.Draw(dst, image.Rect(x0, y, x1, y+t), line, image.Point{}, draw.Over)
 	}
 

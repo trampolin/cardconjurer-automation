@@ -1,6 +1,6 @@
 ---
 name: render-7ed
-description: Native Go renderer for Magic cards in the 7th edition frame (pkg/render) - Card model, Render API and options, frame selection ported from CardConjurer's Seventh pack, layout values, rich text (mana symbols, reminder and flavor italics, shrink to fit, title gap to the mana cost), basic land glyph, planeswalkers (ability blocks, vintage vector loyalty shields, starting loyalty, spacing modes), double-faced cards (render.Face, INR retro markers, day/night, MDFC hint line), split cards (Card.Halves, WithSplitArt, rotated halves), sagas (retro saga frame, hexagon chapter markers, chapter parsing, reminder vs banner, generated artifact/colorless saga frames), embedded assets, MPC bleed, golden image tests and the visual review loop. Use when changing, testing or reviewing pkg/render, adding a card layout, mapping Scryfall data to render.Card, or judging rendered cards.
+description: Native Go renderer for Magic cards in the 7th edition frame (pkg/render) - Card model, Render API and options, frame selection ported from CardConjurer's Seventh pack, layout values, rich text (mana symbols, reminder and flavor italics, shrink to fit, title gap to the mana cost), basic land glyph, planeswalkers (ability blocks, vintage vector loyalty shields, starting loyalty, spacing modes), double-faced cards (render.Face, INR retro markers, day/night, MDFC hint line), split cards (Card.Halves, WithSplitArt, rotated halves), sagas (retro saga frame, hexagon chapter markers, chapter parsing, reminder vs banner, dividers that start at the banner blade, generated artifact/colorless saga frames), embedded assets, MPC bleed, golden image tests and the visual review loop. Use when changing, testing or reviewing pkg/render, adding a card layout, mapping Scryfall data to render.Card, or judging rendered cards.
 ---
 
 # 7th edition renderer (`pkg/render`)
@@ -294,9 +294,18 @@ retro saga (`packOldSaga.js` + `versionSaga.js`). Decisions and history:
   0.0562 (`sagaManaBox`); type line `sagaTypeBox` y 0.8391; reminder box
   `sagaReminderBox` x 0.1, y 0.1043, w 0.3667, h 0.1772, size 0.0281; chapter text
   `sagaChapterX` 0.1447, `sagaChapterW` 0.32, from `sagaChapterTop` 0.2896 to
-  `sagaChapterBottom` 0.825, size `sagaSize` 0.0305; divider x 0.1114, w 0.3727,
-  thickness 0.0029 H, color `#302a22` alpha 0x90. Artist and bottom lines are the
-  normal ones.
+  `sagaChapterBottom` 0.825, size `sagaSize` 0.0305; dividers end at
+  `sagaDividerRight` 0.4841 (726 px), thickness 0.0029 H, color `#302a22` alpha 0x90.
+  Artist and bottom lines are the normal ones.
+- Divider left end (user decision): each divider starts exactly at the banner blade's
+  outer right edge at its own height, with no overlap and no visible gap.
+  `sagaBladeEdge(y)` is a piecewise-linear edge in card fractions, measured from the
+  frames with `bannerRightEdges`. At 1500 x 2100 the first free pixel is 188 down to
+  row ~607, runs linearly to 184 at row 643, stays 184 down to row 1649, then tapers
+  to 137 at row 1734 (the tip). `sagaDividerX0` takes the largest edge over the rows a
+  divider covers and rounds up. Real dividers never reach the taper (the last block is
+  at least one marker tall). The saga frames all share this blade geometry; a new saga
+  frame must match it or the breakpoints must be re-measured.
 - Parsing (`parseSagaText`): a chapter line is roman numerals I-X separated by commas,
   an em dash, then text (`sagaChapterRe`); invalid numerals (`IIII`) make the line a
   plain line. Numerals come from the text, not from counting: `I, III —` and `II, IV —`
@@ -389,11 +398,19 @@ retro saga (`packOldSaga.js` + `versionSaga.js`). Decisions and history:
   line, option regions), `split_edge_test.go` (tester edge cases, concurrency);
   `saga_test.go`, `saga_edge_test.go`, `saga_fix_test.go`, `saga_round_edge_test.go`
   (parsing, frames, solver, markers, DFC faces, concurrency), `sagabanner_test.go`
-  (banner boundary, reminder column), `titlegap_test.go`; shared helpers in
+  (banner boundary via `bannerRightEdges`, reminder column, blade edge function and
+  divider start), `sagadivider_edge_test.go` (blade edge monotone and continuous,
+  divider start never on the blade incl. grown reminders, other output sizes, rendered
+  divider touches the blade), `titlegap_test.go`; shared helpers in
   `testhelpers_test.go`; the opt-in frame generator `sagaframe_gen_test.go`.
 - Goldens: `testdata/golden/<name>.png`, stored at half resolution (822 x 1122,
   exact 2x2 box average). Compare: per-channel tolerance 8, at most 0.05% differing
   pixels. Synthetic art (gradient, 100 px grid, red border, diagonal) shows cropping.
+- Small visual fixes (a few px of a thin line) can stay under the golden tolerance:
+  `go test ./pkg/render -run TestGolden` still passes although the output changed.
+  Regenerate the affected goldens anyway so they show the fix, and check `git status`
+  afterwards: `-update` rewrites every golden it runs, so the real list of changed
+  goldens comes from git, not from the test output.
 - Regenerate only when the output is meant to change:
   `go test ./pkg/render -run TestGolden -update` (narrow with
   `-run TestGolden/<prefix>` when only new goldens are added, e.g.
@@ -410,7 +427,7 @@ retro saga (`packOldSaga.js` + `versionSaga.js`). Decisions and history:
   (backlog #67).
 - Unit tests for pure logic (frame choice, tokenizing, wrap/shrink, geometry, basic
   land, planeswalker and saga detection, ability and chapter parsing, face validation,
-  split colors, title gap) beside the golden tests; no network.
+  split colors, title gap, saga blade edge) beside the golden tests; no network.
 
 ## Adding a layout or feature
 
@@ -435,3 +452,7 @@ retro saga (`packOldSaga.js` + `versionSaga.js`). Decisions and history:
    option (no exported API, no CLI flag) wired into `variantFixtures`, so the losing
    variants and their code can be removed cleanly after the user decides. List the
    stale goldens for deletion.
+6. Frame-shaped geometry (lines or text that must meet a curved frame element such as
+   the saga banner) is measured from the frame PNGs in a test helper (like
+   `bannerRightEdges`) and written as a small function or constants in card
+   fractions, with a test that compares it with the measurement.

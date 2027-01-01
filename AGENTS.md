@@ -95,6 +95,27 @@ needed command is missing, report it instead of working around it.
 4. `docs/api.md` updated in the same change if the API changed.
 5. Reviewer found no open high-severity issues.
 
+## Skills and agent definitions (`.opencode/`)
+
+Agents cannot edit `.opencode/**` (skills and agent definitions) or `opencode.json`;
+the user copies updates in by hand.
+
+- Every agent: if your change makes a statement in a skill or agent definition wrong
+  or incomplete (renamed constants, new files or tests, changed workflow, a lesson
+  learned), list it under "Open issues / follow-ups" in your report: the file and
+  section, what is now wrong, and the corrected wording.
+- Orchestrator: before the final report, check whether the change made any
+  `.opencode/` file stale (your own reading, subagent and reviewer findings). If so,
+  write the complete updated file, not a diff, to `docs/proposed/` under the same
+  relative path, e.g. `docs/proposed/.opencode/skills/render-7ed/SKILL.md`. Change
+  only what the task made stale and keep the rest word for word. Do the same when the
+  user asks for an update to a skill or agent definition.
+- In the final report, list each proposed file with the copy command, and the cleanup
+  command for after the copy:
+  `cp docs/proposed/.opencode/skills/<skill>/SKILL.md .opencode/skills/<skill>/SKILL.md`,
+  then `rm -r docs/proposed`. `docs/proposed/` is a staging area only: never commit it
+  and never treat it as documentation.
+
 ## Git rules
 
 - Agents never commit, push, merge, rebase, stash, reset, or restore. The human does.

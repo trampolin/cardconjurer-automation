@@ -66,6 +66,41 @@ func TestSagaBannerFreeY(t *testing.T) {
 	}
 }
 
+// The dividers start at the blade's outer edge, whatever their y: the edge function
+// matches the measured blade within 1 px and a divider never overlaps it.
+func TestSagaBladeEdgeMatchesFrames(t *testing.T) {
+	edges := bannerRightEdges(t)
+	for y := 605; y <= 1736; y++ {
+		got := math.Ceil(sagaBladeEdge(float64(y)/cardPxH) * cardPxW)
+		want := float64(edges[y] + 1) // first free pixel
+		if got < want || got > want+1 {
+			t.Fatalf("row %d: edge %.0f px, measured first free pixel %.0f", y, got, want)
+		}
+	}
+}
+
+// A divider at any top in the chapter area starts right of the blade with a gap of at
+// most 1 px on every row it covers.
+func TestSagaDividerStartsAtBlade(t *testing.T) {
+	edges := bannerRightEdges(t)
+	th := max(1, int(math.Round(sagaDividerH*cardPxH)))
+	// The last block is at least one marker tall, so no divider lies lower; in the tip's
+	// taper (rows >= 1650) a 6 px divider could not match a 0.55 px per row slope anyway.
+	last := int(math.Round(sagaChapterBottom*cardPxH - sagaStackH(1, sagaMinMarkerSc, cardPxH)))
+	for top := int(math.Round(sagaChapterTop * cardPxH)); top <= last; top++ {
+		y := top - th/2
+		x0 := sagaDividerX0(y, th, cardPxW, cardPxH)
+		for r := y; r < y+th; r++ {
+			if gap := x0 - edges[r] - 1; gap < 0 || gap > 1 {
+				t.Fatalf("divider top %d row %d: x0 %d, blade edge %d", top, r, x0, edges[r])
+			}
+		}
+	}
+	if got := int(math.Round(sagaDividerRight * cardPxW)); got != 726 {
+		t.Errorf("divider right end = %d, want 726", got)
+	}
+}
+
 // No reminder line box may overlap the banner, also when a long reminder grows the area.
 func TestSagaReminderClearsBanner(t *testing.T) {
 	edges := bannerRightEdges(t)
