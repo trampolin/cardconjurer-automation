@@ -1,6 +1,6 @@
 ---
 name: render-7ed
-description: Native Go renderer for Magic cards in the 7th edition frame (pkg/render) - Card model, Render API and options, frame selection ported from CardConjurer's Seventh pack, layout values, rich text (mana symbols, reminder and flavor italics, shrink to fit, title gap to the mana cost), basic land glyph, planeswalkers (ability blocks, vintage vector loyalty shields, starting loyalty, spacing modes), double-faced cards (render.Face, INR retro markers, day/night, MDFC hint line), split cards (Card.Halves, WithSplitArt, rotated halves), sagas (retro saga frame, hexagon chapter markers, chapter parsing, reminder vs banner, dividers that start at the banner blade, generated artifact/colorless saga frames), embedded assets, MPC bleed, golden image tests and the visual review loop. Use when changing, testing or reviewing pkg/render, adding a card layout, mapping Scryfall data to render.Card, or judging rendered cards.
+description: Native Go renderer for Magic cards in the 7th edition frame (pkg/render) - Card model, Render API and options, frame selection ported from CardConjurer's Seventh pack, hybrid frames (two-color stone blend, split rules box, dark text over the white half), layout values, rich text (mana symbols, reminder and flavor italics, shrink to fit, title gap to the mana cost), basic land glyph, planeswalkers (ability blocks, vintage vector loyalty shields, starting loyalty, spacing modes), double-faced cards (render.Face, INR retro markers, day/night, MDFC hint line), split cards (Card.Halves, WithSplitArt, rotated halves), sagas (retro saga frame, hexagon chapter markers, chapter parsing, reminder vs banner, dividers that start at the banner blade, generated artifact/colorless saga frames), embedded assets, MPC bleed, golden image tests and the visual review loop. Use when changing, testing or reviewing pkg/render, adding a card layout, mapping Scryfall data to render.Card, or judging rendered cards.
 ---
 
 # 7th edition renderer (`pkg/render`)
@@ -16,7 +16,8 @@ text boxes and CardConjurer's shield geometry), `packOldSaga.js` and `versionSag
 (retro saga bounds, chapter marker and divider geometry). Reference scans (not
 embedded): `pkg/render/assets/examples/` (`7ed-328-forest.webp`,
 `inr-457-delver-of-secrets.webp`, `inr-457-insectile-aberration.webp`,
-`apc-128-fire.webp`, `dom-21-history-of-benalia.png`).
+`apc-128-fire.webp`, `dom-21-history-of-benalia.png`,
+`rvr-363-deathrite-shaman.webp`).
 
 Priority set by the user: a good-looking 7th edition card, not pixel parity with
 CardConjurer. Visual decisions are the user's; offer comparison goldens.
@@ -46,7 +47,9 @@ img, err := render.Render(card, art)     // shared default renderer
   otherwise); their art comes from `WithSplitArt`.
 - Options: `WithoutBottomLine()`, `WithArtFill(color)` (nil ignored),
   `WithDarkTextOnWhite()` (black title/type/P/T/artist/bottom, no shadow, only frame
-  letter `w` and `c`, not artifacts or lands; also on the white and colorless saga frames), `WithModernTapSymbol()`
+  letter `w` and `c`, not artifacts or lands; also on the white and colorless saga frames;
+  on a hybrid frame with a white half only the fields over the white half turn black,
+  see "Hybrid frames"), `WithModernTapSymbol()`
   (default `{T}` is the old-style `symbols/oldtap.svg`), `WithSplitArt(first, second)`
   (art per split half, nil = art fill; ignored for other cards). Nil options are
   skipped.
@@ -81,14 +84,50 @@ Port of `cardFrameProperties` with `style == 'Seventh'`:
 - Colors are validated (W/U/B/R/G only), deduplicated and sorted WUBRG, then
   CardConjurer's `pairsToSwap` table applies; the result equals CardConjurer for
   Scryfall-ordered input.
-- Non-land: 1 color -> that letter, 2+ -> `m` (gold), else artifact `a`, else `c`.
+- Non-land: 1 color -> that letter; 2 colors with a two-color hybrid symbol of
+  exactly those colors in the mana cost -> hybrid frame (see "Hybrid frames"); other
+  2+ colors -> `m` (gold); else artifact `a`, else `c`.
 - Land: frame `l`; rules box `<color>l` for 1 color; 2 colors -> left `<c1>l`, right
   `<c2>l` blended over a soft 40-60% ramp (no `maskRightHalf.png`), pinline `l`;
   0 or 3+ colors -> `l`.
-- Layers bottom to top: border, trim, frame, rules, rules-right, pinline, each masked
-  by an SVG from `assets/frames/*.svg` (even-odd rasterized per contour with XOR).
+- Layers bottom to top: border, (border right), trim, (trim right), frame, (frame
+  right), rules, (rules right), pinline, (pinline right), each masked by an SVG from
+  `assets/frames/*.svg` (even-odd rasterized per contour with XOR). The right-half
+  layers exist only for two-color lands (rules) and hybrids (all five); each sits
+  directly over its left layer with the same mask and the 40-60% ramp
+  (`compositeLayer`, `rightHalfRamp`).
 - Saga type lines are delegated to `selectSagaFrame` (see "Sagas"): one full-card PNG,
   no layers or masks.
+
+## Hybrid frames (`frame.go`, `hybrid.go`)
+
+No hybrid card was printed in the original 7th edition era; the look follows the
+first retro-frame hybrid, Deathrite Shaman rvr 363 (`assets/examples/
+rvr-363-deathrite-shaman.webp`). Decisions: `docs/design-renderer.md`, "Hybrid
+cards". CardConjurer's Seventh pack would give these cards the gold frame.
+
+- Detection (`hasHybridPair`): non-land, non-saga card, exactly two colors after
+  normalization, and at least one `{A/B}` or Phyrexian hybrid `{A/B/P}` symbol in the
+  (upper-cased) `ManaCost` whose two letters are exactly those colors. Plain colored
+  symbols may also be present (Ajani, Sleeper Agent `{1}{G}{G/W/P}{W}`). A hybrid
+  pair of other colors, 3+ colors (Reaper King), mono-hybrid `{2/W}` and `{W/P}` do
+  not count. A face or half without a cost (e.g. a two-color DFC back) gets gold.
+- Frame: `Frame`, `Pinline` and `Rules` = left color, `FrameRight`, `PinlineRight`
+  and `RulesRight` = right color, in the `pairsToSwap` order (`{B/G}` black left,
+  `{G/W}` green left, `{W/U}` white left, `{R/W}` red left). The rules box is split
+  like a two-color land's (the colored boxes' torn edges then match their side); the
+  7th edition gold `m` box (pink-grey, not parchment) was rejected.
+- Applies to normal cards, planeswalkers (shields sample the first `rules` layer, i.e.
+  the left color's box), DFC faces (own cost and colors) and split halves (colors from
+  the half's cost via `splitHalfColors`). Sagas keep the saga frame (`m` for two
+  colors); lands are unchanged.
+- `WithDarkTextOnWhite` on a hybrid with a white half (`overWhiteHalf`): a field's
+  anchor is its left edge if left-aligned, its middle if centered, its right edge if
+  right-aligned; anchor < 0.5 W belongs to the left color, > 0.5 W to the right color,
+  within 0.01 W of the center stays white. W/U: title and type line black, P/T white;
+  G/W: P/T black; artist and bottom line (centered) stay white. Hybrids without a white
+  half, and every hybrid without the option, keep white text. Planeswalker numbers
+  are black anyway.
 
 ## Text (`richtext.go`, `layout.go`, `draw.go`)
 
@@ -177,7 +216,8 @@ cards (e.g. Jace, Vryn's Prodigy // Jace, Telepath Unbound). Decisions and histo
   Ability shield 0.098 W x 0.048 H (times the shield scale), center x `pwCostX`
   0.1097 W (about 11 px gap to the left frame edge), vertically centered on its block.
   Fill: an opaque patch of the card's rules box texture (the frame image of the first
-  `rules` layer), taken around (0.5 W, 1560/2100 H) and moved with each shield,
+  `rules` layer; on hybrids the left color's box), taken around (0.5 W, 1560/2100 H)
+  and moved with each shield,
   multiplied by 0.92. Edges: 4.5 px black outline, 6 px raised bevel (white top/left
   alpha 0.70, black bottom/right alpha 0.65), drop shadow 4 px down/right at alpha
   0.35. No colon, no gloss. The same code draws the saga chapter hexagons
@@ -260,7 +300,8 @@ and Rooms. Aftermath (card keyword `Aftermath`) and 3+ halves fail with
   Phyrexian) of the half's own mana cost, WUBRG order; Scryfall split faces have no
   `colors`. Without a colored symbol the half's `Colors` (the card colors, set by
   `pkg/scryfall`) are the fallback, so a colorless half of a two-color card gets gold
-  (backlog #75).
+  (backlog #75). A half whose cost has a two-color hybrid symbol gets the hybrid frame
+  (Assure `{G/W}{G/W}` blended, Assemble `{4}{G}{W}` gold).
 - Footer: each half has its own `Illus.` line; the bottom text is the outer
   `BottomLine`, drawn once on the second (top) half; `WithoutBottomLine()` removes it.
   Other options (`WithDarkTextOnWhite`, `WithModernTapSymbol`, `WithArtFill`) apply to
@@ -377,12 +418,18 @@ retro saga (`packOldSaga.js` + `versionSaga.js`). Decisions and history:
   four abilities incl. `0`/`−12`, Teferi, Hero of Dominaria dom 207, Elspeth, Sun's
   Champion ths 9 for the white frame) and `variantFixtures` for option comparisons
   (`serra-angel-dark`, `planeswalker-elspeth-dark`, `planeswalker-ugin-dark`,
-  `wrath-of-god-dark`; saga variants `saga-history-of-benalia-dark`, `saga-bahamut-dark`).
+  `wrath-of-god-dark`; saga variants `saga-history-of-benalia-dark`, `saga-bahamut-dark`;
+  hybrid variants `hybrid-lavinia-dark`, `hybrid-kitchen-finks-dark`).
 - `dfcFixtures` (`dfc_fixtures_test.go`): Delver of Secrets, Jace, Vryn's Prodigy
   (planeswalker back), Huntmaster of the Fells (day/night), Shatterskull Smashing,
   Esika, Valki (modal) - goldens `dfc-*-front/back`, `mdfc-*-front/back`.
 - `splitFixtures` (`split_test.go`): Fire // Ice, Armed // Dangerous, Bottomless Pool //
-  Locker Room - goldens `split-*`; split goldens pass nil `art` and `WithSplitArt`.
+  Locker Room, Assure // Assemble (hybrid half) - goldens `split-*`; split goldens pass
+  nil `art` and `WithSplitArt`.
+- `hybridFixtures` (`hybrid_test.go`, real Scryfall text): Deathrite Shaman rvr 363
+  (B/G), Kitchen Finks shm 229 (G/W), Lavinia, Foil to Conspiracy clu 284 (W/U, white
+  left), Ajani, Sleeper Agent dmu 192 (planeswalker, `{G/W/P}` mixed cost) - goldens
+  `hybrid-*`.
 - `sagaFixtures` (`saga_fixtures_test.go`, real Scryfall text): History of Benalia
   (plus `-dark`), The Flux (VI), Long List of the Ents (six markers), Blink (gold,
   non-contiguous), Urza's Saga (land), The Elder Dragon War (Read ahead), Summon:
@@ -396,6 +443,9 @@ retro saga (`packOldSaga.js` + `versionSaga.js`). Decisions and history:
   `dfcmarker_test.go`, `dfcmarker_edge_test.go`, `mdfchint_test.go`,
   `mdfchint_edge_test.go`; `split_test.go` (colors, layout, rotation, misuse, bottom
   line, option regions), `split_edge_test.go` (tester edge cases, concurrency);
+  `hybrid_test.go` (selection, layers, dark-text side rule, `overWhiteHalf`, pixels per
+  side, split halves), `hybrid_edge_test.go` (tester edge cases: odd costs and colors,
+  DFC faces, split pairs, planeswalker shields, dark text sides, concurrency);
   `saga_test.go`, `saga_edge_test.go`, `saga_fix_test.go`, `saga_round_edge_test.go`
   (parsing, frames, solver, markers, DFC faces, concurrency), `sagabanner_test.go`
   (banner boundary via `bannerRightEdges`, reminder column, blade edge function and
@@ -425,9 +475,10 @@ retro saga (`packOldSaga.js` + `versionSaga.js`). Decisions and history:
 - Plain `go test ./pkg/render` takes about a minute. Concurrency:
   `go test -race ./pkg/render` takes about 15 minutes; use `-timeout 40m`
   (backlog #67).
-- Unit tests for pure logic (frame choice, tokenizing, wrap/shrink, geometry, basic
-  land, planeswalker and saga detection, ability and chapter parsing, face validation,
-  split colors, title gap, saga blade edge) beside the golden tests; no network.
+- Unit tests for pure logic (frame choice incl. hybrid detection, tokenizing,
+  wrap/shrink, geometry, basic land, planeswalker and saga detection, ability and
+  chapter parsing, face validation, split colors, title gap, saga blade edge, hybrid
+  dark-text side rule) beside the golden tests; no network.
 
 ## Adding a layout or feature
 
@@ -444,6 +495,10 @@ retro saga (`packOldSaga.js` + `versionSaga.js`). Decisions and history:
    existing frames by an opt-in test generator that writes to a temp dir; inspect
    4x zoom crops of outlines and edges (whole-card reads are downscaled and hide
    1 px defects), add measurable assertions, and let the user copy approved files.
+   Before describing a scan's look to the user in frame terms, compare it with an
+   existing golden of that frame: the 7th edition gold rules box is pink-grey, not
+   the parchment a retro scan may show (hybrid cards were first specified wrongly
+   because of this).
 3. Extend `render.Card` only as needed; unsupported layouts must keep failing with
    `ErrUnsupported` until implemented. Keep existing output pixel-identical.
 4. Add a fixture and golden per new visual case, with art of the right aspect

@@ -54,7 +54,7 @@ func TestSplitEdgeRendersWithoutError(t *testing.T) {
 	}
 }
 
-func TestSplitEdgeHybridIsGold(t *testing.T) {
+func TestSplitEdgeHybridHalfIsBlended(t *testing.T) {
 	r := New()
 	mk := func(cost string) *image.RGBA {
 		img, err := r.Render(Card{Name: "A // B", Halves: []Card{
@@ -64,28 +64,13 @@ func TestSplitEdgeHybridIsGold(t *testing.T) {
 		}
 		return img
 	}
-	gold, red := mk("{R/G}"), mk("{R}")
-	if compareImages(gold, red, 8) == 0 {
+	hybrid, red, gold := mk("{R/G}"), mk("{R}"), mk("{R}{G}")
+	if compareImages(hybrid, red, 8) == 0 {
 		t.Error("hybrid half renders like a mono-red half")
 	}
-	gold2 := mk("{R}{G}")
-	// Frame color (title strip away from the symbols) equals a two-color half.
-	bx, by := bleedPx(cardPxW, cardPxH)
-	for x := 94; x < 160; x += 7 {
-		for y := 1300; y < 1900; y += 37 {
-			a, b := gold.RGBAAt(bx+x, by+y), gold2.RGBAAt(bx+x, by+y)
-			if abs8(a.R, b.R) > 8 || abs8(a.G, b.G) > 8 || abs8(a.B, b.B) > 8 {
-				t.Fatalf("frame differs at (%d,%d): %v vs %v", x, y, a, b)
-			}
-		}
+	if compareImages(hybrid, gold, 8) == 0 {
+		t.Error("hybrid half renders like a gold half")
 	}
-}
-
-func abs8(a, b uint8) int {
-	if a > b {
-		return int(a - b)
-	}
-	return int(b - a)
 }
 
 func TestSplitEdgeOverflow(t *testing.T) {

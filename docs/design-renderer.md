@@ -27,7 +27,7 @@ golden images.
 | Card data | Scryfall, current Oracle wording. Flavor text and artist from the printing in the decklist (set + collector). |
 | Artwork | Custom artwork from the artworks folder first (current `findArtwork` rules), fallback to Scryfall `art_crop` of the printing. |
 | Set symbol | None for now (maybe a custom set symbol later). |
-| Layouts | Start with normal single-faced cards. Everything else (DFC, split, adventure, planeswalker, saga, battle, ...) fails clearly and comes later, one at a time. Planeswalkers (single-faced) are supported since 2026-12-31, see "Planeswalkers" below. Double-faced cards (`transform`, `modal_dfc`) are supported since 2027-01-01, see "Double-faced cards". Split cards (classic, fuse, Rooms) are supported since 2027-01-01, see "Split cards"; aftermath still fails. Sagas (`saga` layout, Saga faces of DFCs, creature sagas) are supported since 2027-01-01, see "Sagas". |
+| Layouts | Start with normal single-faced cards. Everything else (DFC, split, adventure, planeswalker, saga, battle, ...) fails clearly and comes later, one at a time. Planeswalkers (single-faced) are supported since 2026-12-31, see "Planeswalkers" below. Double-faced cards (`transform`, `modal_dfc`) are supported since 2027-01-01, see "Double-faced cards". Split cards (classic, fuse, Rooms) are supported since 2027-01-01, see "Split cards"; aftermath still fails. Sagas (`saga` layout, Saga faces of DFCs, creature sagas) are supported since 2027-01-01, see "Sagas". Two-color hybrid cards get the retro hybrid frame since 2027-01-01, see "Hybrid cards". |
 | Quality bar | Priority 1 is a good-looking 7th edition card, not pixel parity with CardConjurer. Expect a few iterations. |
 | Order | Renderer first, PDF sheets later. |
 
@@ -161,6 +161,25 @@ which rules out the normal 7th edition art box.
 | Implementation details (2027-01-01) | A `•` line directly after a chapter belongs to that chapter (modal chapters, e.g. Life of Toshiro Umezawa); other non-chapter lines go with the reminder. Flavor text follows the last chapter as a block without a marker. Markers may shrink to 75% before the shared chapter text size shrinks. A block is at least as tall as its marker stack plus a small gap to the dividers. Oracle text without a chapter line fails with `ErrInvalidCard`. Modal DFC saga faces render without the MDFC hint line (no rules box for it). |
 | Chapter numerals (data check, 2027-01-01) | Numerals come from the Oracle text, not from counting blocks: blocks can be non-contiguous (Blink: `I, III` and `II, IV`) or hold up to six numerals (Long List of the Ents: one block `I, II, III, IV, V, VI`). A block is at least as tall as its marker stack. |
 | Assets (copied by the user 2027-01-01) | From `Investigamer/cardconjurer`: `img/frames/old/saga/{w,u,b,r,g,m,l}.png` to `pkg/render/assets/frames/saga/` (1500 x 2100, embedded via `assets/frames`, adds about 10 MB to the binary); `js/frames/packOldSaga.js` and `js/frames/versionSaga.js` to `docs/reference/cardconjurer/`; Scryfall scan of History of Benalia in `pkg/render/assets/examples/`. |
+
+### Hybrid cards (user, 2027-01-01)
+
+Fifth item of phase 6. No hybrid card was printed in the original 7th edition era; the
+first retro-frame (1997) hybrid card is Deathrite Shaman, Ravnica Remastered (rvr 363),
+scan `pkg/render/assets/examples/rvr-363-deathrite-shaman.webp`. CardConjurer's
+Seventh pack gives two-color hybrids the gold frame (`creator-23.js:597-614`), which
+is what we rendered before.
+
+| Topic | Decision |
+|---|---|
+| Look | As on the Deathrite Shaman scan: the stone frame (border, title and type bars) blends from the first color on the left to the second color on the right. |
+| Rules box (user, after the comparison goldens) | Split like two-color lands: the left color's rules box blends into the right color's box (same ramp). Deathrite then gets a tan parchment with burnt edges, as on the scan; the colored boxes' torn edges match their side. Rejected: the pink-grey 7th edition gold box (`m`), which needed a patch to hide the colored frames' torn box edges. Planeswalker shields sample the left color's box (tan on Ajani, green/white). |
+| Pinline (user, after the first goldens) | The pinline and textbox trim follow the stone blend (left color to right color, same ramp), not gold: the gold pinline drew a yellow outline that the scan does not have. |
+| Dark text on hybrids (user, after the comparison goldens) | With `WithDarkTextOnWhite` (`--dark-text-on-white`) only the fields over the white half turn black: a field's anchor (left edge if left-aligned, middle if centered, right edge if right-aligned) left of 0.5 W belongs to the left color, right of it to the right color; fields centered on the card (artist, bottom line) stay white. W/U: title and type line black, P/T white; G/W: P/T black. Without the flag all text stays white. Rejected: black everywhere (P/T black on blue marble) and always white. |
+| Transition | Soft ramp over the middle of the card, the same 40-60% ramp the two-color land rules box uses. |
+| Color order | The pair order the frames already use (`pairsToSwap`, guild order, matches the symbol): `{B/G}` black left, green right; `{G/W}` green left, white right; `{W/U}` white left, blue right; `{R/W}` red left, white right. |
+| Which cards | Exactly two colors and at least one two-color hybrid symbol in the mana cost (`{G/W}`, also Phyrexian hybrid `{G/W/P}`), even when the cost also has plain colored symbols (Ajani, Sleeper Agent `{1}{G}{G/W/P}{W}`). Three or more colors (Reaper King, Sphinx of the Guildpact) stay gold; mono-hybrid `{2/W}` and Phyrexian `{W/P}` cards stay mono-colored. |
+| Layouts | Normal cards, planeswalkers, DFC faces (each face by its own mana cost) and split halves (each half by its own cost, e.g. Assure // Assemble: Assure hybrid, Assemble gold). Sagas stay gold (the retro saga frames are full-card PNGs without masks). Lands have no mana cost and are unchanged. |
 
 ## Reference material
 

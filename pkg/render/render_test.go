@@ -69,6 +69,9 @@ func TestGolden(t *testing.T) {
 	for _, fx := range splitFixtures {
 		cases = append(cases, goldenCase{fx.file, fx.card, []Option{WithSplitArt(art, art)}, false})
 	}
+	for _, fx := range hybridFixtures {
+		cases = append(cases, goldenCase{fx.file, fx.card, nil, false})
+	}
 	for _, fx := range variantFixtures {
 		cases = append(cases, goldenCase{fx.file, fx.card, fx.opts, false})
 	}

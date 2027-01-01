@@ -92,7 +92,7 @@ silently wrong.
 | Dungeon | Lost Mine of Phandelver (tafr 21) | Renders room text as rules text on a normal frame | Dungeon map layout with rooms and arrows; probably out of scope |
 | Attraction | Balloon Stand (unf 200a) | Renders as an artifact | Attraction lights (numbers 1-6) on the right edge |
 | Stickers | Carnival Elephant Meteor (sunf 7) | `{TK}` symbols render, but the sticker sheet becomes a normal card | Sticker sheet layout; probably out of scope |
-| Hybrid mana cards | Boros Guildmage-likes, Kitchen Finks | Hybrid symbols render (`wu.svg`, ...); the frame is gold for two colors. Not visually reviewed (unit test only, `pkg/render/edge_test.go`) | Decision on a hybrid frame (two-color split frame vs gold). Listed in phase 6 |
+| Hybrid mana cards | Deathrite Shaman, Kitchen Finks | **Supported since 2027-01-01**: two-color cards with a two-color hybrid symbol get the retro hybrid frame: the stone frame blends from the first color to the second and the rules box is split like on two-color lands. This also applies to planeswalkers, DFC faces and split halves; see `docs/design-renderer.md`, "Hybrid cards". Sagas stay gold | - |
 | Phyrexian and mono-hybrid costs | Gitaxian Probe `{U/P}`, Spectral Procession `{2/W}` | Symbols render; not visually reviewed | Review only |
 | Color indicator, no mana cost | Ancestral Vision, Dryad Arbor | Frame follows `colors`, so the color is right; Scryfall's `color_indicator` is not mapped, no indicator dot | 7th edition never had an indicator; decide if one is wanted |
 | Devoid | Bane of Bala Ged (bfz 1, `colors: []`) | Colorless frame (`c`) | Modern devoid frames are color-tinted; decide if wanted |

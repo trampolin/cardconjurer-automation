@@ -215,7 +215,8 @@ func buildTexts(c Card, o options, spec frameSpec, basic bool) ([]fieldText, err
 	// white and colorless non-artifact frames when requested (see darkTextFrame).
 	light := color.Color(white)
 	shade := 1.0
-	if o.darkTextOnWhite && darkTextFrame(spec.Frame) {
+	hybridDark := spec.FrameRight != "" && o.darkTextOnWhite && (spec.Frame == "w" || spec.FrameRight == "w")
+	if o.darkTextOnWhite && spec.FrameRight == "" && darkTextFrame(spec.Frame) {
 		light, shade = black, 0
 	}
 	saga := IsSaga(c.TypeLine)
@@ -230,6 +231,10 @@ func buildTexts(c Card, o options, spec frameSpec, basic bool) ([]fieldText, err
 	add := func(st fieldStyle, paras []paragraph) {
 		st.shadowX *= shade
 		st.shadowY *= shade
+		if hybridDark && st.color == color.Color(white) &&
+			overWhiteHalf(st, spec.Frame == "w", spec.FrameRight == "w") {
+			st.color, st.shadowX, st.shadowY = black, 0, 0
+		}
 		out = append(out, fieldText{st, paras})
 	}
 

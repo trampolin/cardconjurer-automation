@@ -41,6 +41,14 @@ var splitFixtures = []struct {
 			OracleText: "Whenever one or more creatures you control deal combat damage to a player, draw a card.\n(You may cast either half. That door unlocks on the battlefield. As a sorcery, you may pay the mana cost of a locked door to unlock it.)",
 			Colors:     []string{"U"}, Artist: "Jesper Ejsing"},
 	}}},
+	{"split-assure-assemble", Card{Name: "Assure // Assemble", Halves: []Card{
+		{Name: "Assure", ManaCost: "{G/W}{G/W}", TypeLine: "Instant",
+			OracleText: "Put a +1/+1 counter on target creature. That creature gains indestructible until end of turn.",
+			Colors:     []string{"G", "W"}, Artist: "Jason A. Engle"},
+		{Name: "Assemble", ManaCost: "{4}{G}{W}", TypeLine: "Instant",
+			OracleText: "Create three 2/2 green and white Elf Knight creature tokens with vigilance.",
+			Colors:     []string{"G", "W"}, Artist: "Jason A. Engle"},
+	}}},
 }
 
 func TestSplitHalfColors(t *testing.T) {
