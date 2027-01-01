@@ -75,6 +75,9 @@ func (r *Renderer) renderCard(c Card, art image.Image, o options) (*image.RGBA, 
 	if err := c.Face.validate(); err != nil {
 		return nil, fmt.Errorf("card %q: %w", c.Name, err)
 	}
+	if isSaga(c.TypeLine) {
+		return r.renderSaga(c, art, o)
+	}
 
 	spec, err := selectFrame(c)
 	if err != nil {
@@ -194,6 +197,11 @@ var (
 	black = color.NRGBA{0, 0, 0, 0xff}
 )
 
+// hasPT reports whether the card draws a P/T box: both values are set (not blank).
+func hasPT(c Card) bool {
+	return strings.TrimSpace(c.Power) != "" && strings.TrimSpace(c.Toughness) != ""
+}
+
 // buildTexts tokenizes every text field of the card. Doing this before any drawing
 // makes unsupported input fail early.
 func buildTexts(c Card, o options, spec frameSpec, basic bool) ([]fieldText, error) {
@@ -204,6 +212,7 @@ func buildTexts(c Card, o options, spec frameSpec, basic bool) ([]fieldText, err
 	if o.darkTextOnWhite && spec.Frame == "w" {
 		light, shade = black, 0
 	}
+	saga := isSaga(c.TypeLine)
 	one := func(text string, italic bool) ([]paragraph, error) {
 		segs, err := tokenizeInline(text, italic)
 		if err != nil {
@@ -223,7 +232,11 @@ func buildTexts(c Card, o options, spec frameSpec, basic bool) ([]fieldText, err
 		if err != nil {
 			return nil, err
 		}
-		add(fieldStyle{box: manaBox, size: manaSize, font: fontPlantin, color: black,
+		mBox := manaBox
+		if saga {
+			mBox = sagaManaBox
+		}
+		add(fieldStyle{box: mBox, size: manaSize, font: fontPlantin, color: black,
 			align: alignRight, oneLine: true}, []paragraph{{Segs: segs}})
 	}
 
@@ -235,6 +248,9 @@ func buildTexts(c Card, o options, spec frameSpec, basic bool) ([]fieldText, err
 	if c.Face.hasMarker() {
 		tBox = faceTitleBox(c.Face)
 	}
+	if saga {
+		tBox.y = sagaTitleY
+	}
 	add(fieldStyle{box: tBox, size: titleSize, font: fontGoudy, color: light,
 		shadowX: 0.002, shadowY: 0.0015, oneLine: true}, title)
 
@@ -242,13 +258,17 @@ func buildTexts(c Card, o options, spec frameSpec, basic bool) ([]fieldText, err
 	if err != nil {
 		return nil, err
 	}
-	add(fieldStyle{box: typeBox, size: typeSize, font: fontPlantin, color: light,
+	tyBox := typeBox
+	if saga {
+		tyBox = sagaTypeBox
+	}
+	add(fieldStyle{box: tyBox, size: typeSize, font: fontPlantin, color: light,
 		shadowX: 0.002, shadowY: 0.0015, oneLine: true}, typ)
 
 	// Basic lands show a big mana symbol (drawn by Render) instead of rules text;
-	// planeswalker abilities are laid out by drawPlaneswalker.
+	// planeswalker abilities are laid out by drawPlaneswalker, saga text by drawSaga.
 	pw := isPlaneswalker(c.TypeLine)
-	if !basic && !pw {
+	if !basic && !pw && !saga {
 		rules, err := buildRulesParagraphs(c.OracleText, c.FlavorText)
 		if err != nil {
 			return nil, err
@@ -265,7 +285,7 @@ func buildTexts(c Card, o options, spec frameSpec, basic bool) ([]fieldText, err
 	// A planeswalker has no P/T; its starting loyalty is drawn by drawPlaneswalker on a
 	// shield (black MPlantin numbers on a rules-texture plate, whatever the text color
 	// option is).
-	if !pw && c.Power != "" && c.Toughness != "" {
+	if !pw && hasPT(c) {
 		pt, err := one(c.Power+"/"+c.Toughness, false)
 		if err != nil {
 			return nil, err
@@ -279,6 +299,10 @@ func buildTexts(c Card, o options, spec frameSpec, basic bool) ([]fieldText, err
 	artBoxF, botBoxF := artistBox, bottomBox
 	if pw && strings.TrimSpace(c.Loyalty) != "" {
 		artBoxF, botBoxF = pwFooterBox(artistBox), pwFooterBox(bottomBox)
+	}
+	// On a creature saga the footer lines end left of the P/T box.
+	if saga && !pw && hasPT(c) {
+		artBoxF, botBoxF = sagaFooterBox(artistBox), sagaFooterBox(bottomBox)
 	}
 
 	if artist := strings.TrimSpace(c.Artist); artist != "" {

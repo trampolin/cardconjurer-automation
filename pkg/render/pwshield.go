@@ -60,6 +60,7 @@ const (
 	pwShapeNeutral pwShape = iota // flat
 	pwShapePlus                   // points up
 	pwShapeMinus                  // points down
+	pwShapeHex                    // pointy-top hexagon (saga chapter markers)
 )
 
 // pwShapeFor picks the shield shape for a cost: plus for "+N", minus for "-N" (U+2212,
@@ -88,6 +89,11 @@ func pwPolygon(shape pwShape, cx, cy, w, h float64) []pwPt {
 	case pwShapeMinus:
 		ph := pwShoulder * h
 		rel = []pwPt{{0, hh}, {-hw, hh - ph}, {-hw, -hh + c}, {-hw + c, -hh}, {hw - c, -hh}, {hw, -hh + c}, {hw, hh - ph}}
+	case pwShapeHex:
+		// Flat left and right sides, points at the top and bottom; the corners sit a
+		// quarter of the height in from the tips (regular when w = 0.866 h).
+		q := h / 4
+		rel = []pwPt{{0, -hh}, {hw, -hh + q}, {hw, hh - q}, {0, hh}, {-hw, hh - q}, {-hw, -hh + q}}
 	default:
 		rel = []pwPt{{-hw + c, -hh}, {hw - c, -hh}, {hw, -hh + c}, {hw, hh - c}, {hw - c, hh}, {-hw + c, hh}, {-hw, hh - c}, {-hw, -hh + c}}
 	}

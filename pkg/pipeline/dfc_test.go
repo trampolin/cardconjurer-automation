@@ -180,10 +180,10 @@ func TestSkipExistingLookupFailureKeepsCSVBack(t *testing.T) {
 	}
 }
 
-// A transform with an unsupported back (Saga) fails even with --skip-existing and an
-// existing front; the existing front is left untouched and no back is written.
+// A transform with an unsupported back (Class, Battle) fails even with --skip-existing
+// and an existing front; the existing front is left untouched and no back is written.
 func TestSkipExistingUnsupportedBackFails(t *testing.T) {
-	for _, tl := range []string{"Enchantment \u2014 Saga", "Battle \u2014 Siege"} {
+	for _, tl := range []string{"Enchantment \u2014 Class", "Battle \u2014 Siege"} {
 		t.Run(tl, func(t *testing.T) {
 			e := newEnv(t, []tcard{delverOnly}, func(c *Config) { c.SkipExisting = true })
 			sc := sfCard(delverOnly, "transform")

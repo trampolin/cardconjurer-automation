@@ -268,9 +268,16 @@ func limitTitle(e *env, text []fieldText, f Face, manaCost string) (costW float6
 // drawFaceMarker draws the marker of f into dst; costW is the width of the mana cost in
 // pixels.
 func drawFaceMarker(dst *image.RGBA, f Face, costW float64) {
+	drawFaceMarkerDY(dst, f, costW, 0)
+}
+
+// drawFaceMarkerDY is drawFaceMarker with the marker moved down by dy pixels (sagas have
+// their title slightly lower).
+func drawFaceMarkerDY(dst *image.RGBA, f Face, costW, dy float64) {
 	w, h := dst.Bounds().Dx(), dst.Bounds().Dy()
 	W := float64(w)
 	cx, cy, bw := f.markerBox(w, h, costW)
+	cy += dy
 	pad := int(bw/2) + 8
 	rect := image.Rect(int(cx)-pad, int(cy)-pad, int(cx)+pad, int(cy)+pad)
 	if f.markerStyle() == markerDayNight {

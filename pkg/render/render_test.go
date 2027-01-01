@@ -51,29 +51,37 @@ func TestGolden(t *testing.T) {
 	art := syntheticArt()
 	r := New()
 	type goldenCase struct {
-		file string
-		card Card
-		opts []Option
+		file     string
+		card     Card
+		opts     []Option
+		portrait bool
 	}
 	var cases []goldenCase
 	for _, fx := range fixtures {
-		cases = append(cases, goldenCase{fx.file, fx.card, nil})
+		cases = append(cases, goldenCase{fx.file, fx.card, nil, false})
 	}
 	for _, fx := range planeswalkerFixtures {
-		cases = append(cases, goldenCase{fx.file, fx.card, nil})
+		cases = append(cases, goldenCase{fx.file, fx.card, nil, false})
 	}
 	for _, fx := range dfcFixtures {
-		cases = append(cases, goldenCase{fx.file, fx.card, nil})
+		cases = append(cases, goldenCase{fx.file, fx.card, nil, false})
 	}
 	for _, fx := range splitFixtures {
-		cases = append(cases, goldenCase{fx.file, fx.card, []Option{WithSplitArt(art, art)}})
+		cases = append(cases, goldenCase{fx.file, fx.card, []Option{WithSplitArt(art, art)}, false})
 	}
 	for _, fx := range variantFixtures {
-		cases = append(cases, goldenCase{fx.file, fx.card, fx.opts})
+		cases = append(cases, goldenCase{fx.file, fx.card, fx.opts, false})
 	}
+	for _, fx := range sagaFixtures {
+		cases = append(cases, goldenCase{fx.file, fx.card, fx.opts, fx.portrait})
+	}
+	tall := portraitArt()
 	for _, fx := range cases {
 		t.Run(fx.file, func(t *testing.T) {
 			a := art
+			if fx.portrait {
+				a = tall
+			}
 			if fx.card.Halves != nil {
 				a = nil // split art comes from WithSplitArt
 			}

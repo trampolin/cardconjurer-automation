@@ -170,8 +170,6 @@ func TestToRenderFacesErrors(t *testing.T) {
 	invasion := delverFixture()
 	invasion.Name = "Invasion of Ravnica // Guildpact Paragon"
 	invasion.CardFaces[0] = CardFace{Name: "Invasion of Ravnica", TypeLine: "Battle — Siege"}
-	saga := delverFixture()
-	saga.CardFaces[1].TypeLine = "Enchantment — Saga"
 	class := delverFixture()
 	class.CardFaces[0].TypeLine = "Enchantment — Class"
 	cse := delverFixture()
@@ -191,7 +189,6 @@ func TestToRenderFacesErrors(t *testing.T) {
 		contains    string
 	}{
 		{"battle face", invasion, true, "Invasion of Ravnica"},
-		{"saga face", saga, true, "Insectile Aberration"},
 		{"class face", class, true, "Class"},
 		{"case face", cse, true, "Case"},
 		{"one face", one, false, "1 card_faces"},

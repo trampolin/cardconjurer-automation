@@ -77,6 +77,7 @@ func (c *onceCache[K, V]) get(k K, compute func() (V, error)) (V, error) {
 // It is safe for concurrent use.
 type assets struct {
 	frames  onceCache[frameKey, *image.RGBA]
+	sagaTex onceCache[string, *image.RGBA] // saga marker textures by frame stem
 	masks   onceCache[frameKey, []uint8]
 	symbols onceCache[symKey, *image.RGBA]
 	glyphs  onceCache[symKey, *image.Alpha]

@@ -27,7 +27,7 @@ golden images.
 | Card data | Scryfall, current Oracle wording. Flavor text and artist from the printing in the decklist (set + collector). |
 | Artwork | Custom artwork from the artworks folder first (current `findArtwork` rules), fallback to Scryfall `art_crop` of the printing. |
 | Set symbol | None for now (maybe a custom set symbol later). |
-| Layouts | Start with normal single-faced cards. Everything else (DFC, split, adventure, planeswalker, saga, battle, ...) fails clearly and comes later, one at a time. Planeswalkers (single-faced) are supported since 2026-12-31, see "Planeswalkers" below. Double-faced cards (`transform`, `modal_dfc`) are supported since 2027-01-01, see "Double-faced cards". Split cards (classic, fuse, Rooms) are supported since 2027-01-01, see "Split cards"; aftermath still fails. Sagas are decided (2027-01-01), see "Sagas". |
+| Layouts | Start with normal single-faced cards. Everything else (DFC, split, adventure, planeswalker, saga, battle, ...) fails clearly and comes later, one at a time. Planeswalkers (single-faced) are supported since 2026-12-31, see "Planeswalkers" below. Double-faced cards (`transform`, `modal_dfc`) are supported since 2027-01-01, see "Double-faced cards". Split cards (classic, fuse, Rooms) are supported since 2027-01-01, see "Split cards"; aftermath still fails. Sagas (`saga` layout, Saga faces of DFCs, creature sagas) are supported since 2027-01-01, see "Sagas". |
 | Quality bar | Priority 1 is a good-looking 7th edition card, not pixel parity with CardConjurer. Expect a few iterations. |
 | Order | Renderer first, PDF sheets later. |
 
@@ -80,7 +80,7 @@ Second layout of phase 6. Status: done 2027-01-01 (reviewed twice, three fix rou
 
 | Topic | Decision |
 |---|---|
-| Scope | Scryfall layouts `transform` and `modal_dfc`, including planeswalker faces (e.g. Jace, Vryn's Prodigy // Jace, Telepath Unbound). A face the renderer cannot draw yet (type line with `Battle`, `Saga`, `Class` or `Case`; e.g. Invasion of Ravnica, which Scryfall reports as `transform`, or Fable of the Mirror-Breaker) fails the whole card with `ErrUnsupported`. `double_faced_token`, `reversible_card`, `meld`, `battle` stay unsupported. |
+| Scope | Scryfall layouts `transform` and `modal_dfc`, including planeswalker faces (e.g. Jace, Vryn's Prodigy // Jace, Telepath Unbound). A face the renderer cannot draw yet (type line with `Battle`, `Class` or `Case`; e.g. Invasion of Ravnica, which Scryfall reports as `transform`) fails the whole card with `ErrUnsupported`. Saga faces (e.g. Fable of the Mirror-Breaker) render in the saga layout since 2027-01-01 ("Sagas"). `double_faced_token`, `reversible_card`, `meld`, `battle` stay unsupported. |
 | Faces | Front = `card_faces[0]`, back = `card_faces[1]`. Each face is rendered as a normal 7th edition card from its own name, cost, type, text, flavor, P/T, loyalty, colors and artist; the card-level `color_identity` is used for land faces (Shatterskull, the Hammer Pass is a red land). Back faces without a mana cost simply have no cost. |
 | Color indicator | None. The frame color (from the face's colors) is enough, true to 7th edition. |
 | Marker for "has another side" | Always on for DFC faces (no option), drawn in the Innistrad Remastered retro style; details in "Transform marker, revised" and "MDFC marker style" below. History: first a white glyph with the title's shadow was chosen over a round shield-style badge and over no marker (sun/moon for all transform cards); after the user's INR 457 reference it was replaced by the grey INR style. |
@@ -118,8 +118,12 @@ image, Fire left, Ice right, no seam, so `splitArtCenterTrim` stays 0).
 
 ### Sagas (user, 2027-01-01)
 
-Fourth layout of phase 6. Status: decided, waiting for the assets (see "Assets
-needed"). No saga was ever printed in the 1993 or 1997 frame (Scryfall
+Fourth layout of phase 6. Status: implemented 2027-01-01 (reviewed, one fix round),
+golden review by the user pending. Implementation: `pkg/render/saga.go` (detection by
+the word `Saga` after the em dash of the type line, `parseSagaText`, block solver,
+hexagon markers `pwShapeHex` in `pwshield.go`), `pkg/scryfall/card.go` (layout `saga`).
+Assets: `pkg/render/assets/frames/saga/`, reference `docs/reference/cardconjurer/packOldSaga.js`,
+`versionSaga.js`, scan `pkg/render/assets/examples/dom-21-history-of-benalia.png`. No saga was ever printed in the 1993 or 1997 frame (Scryfall
 `t:saga (frame:1993 or frame:1997)` is empty, checked 2027-01-01), so there is no real
 card to copy. Saga art is portrait (History of Benalia dom 21 `art_crop`: 312 x 752),
 which rules out the normal 7th edition art box.
@@ -131,8 +135,10 @@ which rules out the normal 7th edition art box.
 | Chapter heights | Computed from the text (CardConjurer needs manual heights); one shared font size shrinks until all blocks fit, as for planeswalkers. Must handle III to VI chapters. |
 | Scope | All three in the first change: Scryfall layout `saga` (incl. `Read ahead` and `Urza's Saga`-style lands), Saga faces of `transform` cards (Fable of the Mirror-Breaker, the Kamigawa sagas, the praetors, the Avatar legends; lifts the `Saga` block in `pkg/scryfall/card.go`), and creature sagas with P/T and keyword lines (Final Fantasy summons). |
 | Frame color | From the colors like a normal card: one color `w/u/b/r/g`, two or more `m` (no two-color split, the old saga frames have no masks), lands `l`. Colorless non-land sagas (Greatest Show in the Multiverse `{7}`, Summon: Bahamut `{9}`) fail with `ErrUnsupported` for now: there is no artifact saga frame. |
-| Open for the golden review | Where non-chapter lines (keyword lines of creature sagas, modal bullets) go (assumed: with the reminder text above the first chapter); P/T position on creature sagas (no P/T box on the old saga frames); DFC markers on saga faces; whether the old frame texture sits well next to the 7th edition cards. |
-| Assets needed | Copied by the user (agents never touch assets or references): `img/frames/old/saga/{w,u,b,r,g,m,l}.png` (not the `*Thumb.png`) from `Investigamer/cardconjurer` to `pkg/render/assets/frames/saga/`; `js/frames/packOldSaga.js` and `js/frames/versionSaga.js` to `docs/reference/cardconjurer/`. Helpful, optional: a scan of a printed saga (e.g. History of Benalia) in `pkg/render/assets/examples/` as reference for the hexagon marker. |
+| Open for the golden review | Where keyword lines of creature sagas go (implemented: upright, below the reminder text above chapter I; Scryfall's Oracle text lists them after the last chapter, e.g. `Indestructible` on Summon: Knights of Round); P/T position on creature sagas (implemented: normal 7th edition P/T position, footer narrowed; no P/T box on the old saga frames); DFC markers on saga faces (implemented: as on normal faces, lowered to the saga title); whether the old frame texture sits well next to the 7th edition cards; blocks stretch to fill the chapter column (gaps on 2-3 block cards, like the printed History of Benalia). |
+| Implementation details (2027-01-01) | A `•` line directly after a chapter belongs to that chapter (modal chapters, e.g. Life of Toshiro Umezawa); other non-chapter lines go with the reminder. Flavor text follows the last chapter as a block without a marker. Markers may shrink to 75% before the shared chapter text size shrinks. A block is at least as tall as its marker stack plus a small gap to the dividers. Oracle text without a chapter line fails with `ErrInvalidCard`. Modal DFC saga faces render without the MDFC hint line (no rules box for it). |
+| Chapter numerals (data check, 2027-01-01) | Numerals come from the Oracle text, not from counting blocks: blocks can be non-contiguous (Blink: `I, III` and `II, IV`) or hold up to six numerals (Long List of the Ents: one block `I, II, III, IV, V, VI`). A block is at least as tall as its marker stack. |
+| Assets (copied by the user 2027-01-01) | From `Investigamer/cardconjurer`: `img/frames/old/saga/{w,u,b,r,g,m,l}.png` to `pkg/render/assets/frames/saga/` (1500 x 2100, embedded via `assets/frames`, adds about 10 MB to the binary); `js/frames/packOldSaga.js` and `js/frames/versionSaga.js` to `docs/reference/cardconjurer/`; Scryfall scan of History of Benalia in `pkg/render/assets/examples/`. |
 
 ## Reference material
 

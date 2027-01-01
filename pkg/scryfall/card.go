@@ -80,11 +80,12 @@ func (i Identifier) Key() Identifier {
 	}
 }
 
-// ToRenderCard maps a Scryfall card to a render.Card. Only layout "normal" (which
-// includes basic lands) is supported; every other layout returns an error wrapping
+// ToRenderCard maps a Scryfall card to a render.Card. Only layouts "normal" (which
+// includes basic lands) and "saga" (a single face like a normal card; the renderer
+// detects the Saga subtype) are supported; every other layout returns an error wrapping
 // render.ErrUnsupported.
 func ToRenderCard(c Card) (render.Card, error) {
-	if c.Layout != "normal" {
+	if c.Layout != "normal" && c.Layout != "saga" {
 		return render.Card{}, fmt.Errorf("%w: layout %q of card %q (%s %s)",
 			render.ErrUnsupported, c.Layout, c.Name, c.Set, c.CollectorNumber)
 	}
@@ -177,15 +178,16 @@ func subImage(img image.Image, r image.Rectangle) image.Image {
 }
 
 // unsupportedFaceWords are type line words of faces the renderer cannot draw yet.
-var unsupportedFaceWords = []string{"Battle", "Saga", "Class", "Case"}
+// (Saga faces are drawn in the saga layout and are not listed.)
+var unsupportedFaceWords = []string{"Battle", "Class", "Case"}
 
 // ToRenderFaces maps a Scryfall card to the render.Cards of its printed faces:
-// one for layout "normal" (same as ToRenderCard), two (front, back) for
+// one for layout "normal" or "saga" (same as ToRenderCard), two (front, back) for
 // "transform" and "modal_dfc", and one (carrying both halves in Halves, see
 // toRenderSplit) for "split" unless it is an Aftermath card or has more than two faces.
 // Every other layout returns an error wrapping
 // render.ErrUnsupported, and so does a double-faced card with a face whose type line
-// has the word Battle, Saga, Class or Case. A double-faced card without exactly two
+// has the word Battle, Class or Case. A double-faced card without exactly two
 // faces is an error too. Each face uses its own name, cost, type, text, flavor,
 // P/T, loyalty, colors and artist (the card's artist if the face has none); the
 // card-level color identity is used for all faces so land faces get their color.
@@ -193,7 +195,7 @@ var unsupportedFaceWords = []string{"Battle", "Saga", "Class", "Case"}
 // other face's type line and mana cost).
 func ToRenderFaces(c Card) ([]render.Card, error) {
 	switch c.Layout {
-	case "normal":
+	case "normal", "saga":
 		rc, err := ToRenderCard(c)
 		if err != nil {
 			return nil, err

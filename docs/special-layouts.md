@@ -7,12 +7,13 @@ in a 7th edition frame are user decisions and are not made here.
 
 Supported since 2027-01-01: `transform` and `modal_dfc`, including planeswalker faces;
 decisions in `docs/design-renderer.md`, "Double-faced cards". Faces with a Battle,
-Saga, Class or Case type line still fail. Supported since 2027-01-01 as well: `split`
+Class or Case type line still fail (Saga faces are supported since 2027-01-01). Supported since 2027-01-01 as well: `split`
 with two halves side by side (classic, fuse, Rooms; "Split cards" in
 `docs/design-renderer.md`); aftermath and cards with 3+ halves still fail. Sections A
 and C below still describe the state before that work where they mention these layouts.
-Sagas (`saga` layout, Saga faces of DFCs, creature sagas) are decided 2027-01-01 and
-wait for assets; see "Sagas" in `docs/design-renderer.md`.
+Sagas (`saga` layout, Saga faces of DFCs, creature sagas) are supported since
+2027-01-01 in a retro saga frame; colorless non-land sagas still fail. See "Sagas" in
+`docs/design-renderer.md`.
 
 ## What is supported today
 
