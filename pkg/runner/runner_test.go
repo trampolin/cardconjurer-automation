@@ -47,6 +47,10 @@ func (f fakeSource) Lookup(_ context.Context, ids []scryfall.Identifier) (scryfa
 
 func (fakeSource) Printings(context.Context, string) ([]scryfall.Card, error) { return nil, nil }
 
+func (fakeSource) OldestPrinting(context.Context, string) (scryfall.Card, error) {
+	return scryfall.Card{}, scryfall.ErrNotFound
+}
+
 func (fakeSource) ArtCrop(context.Context, scryfall.Card) (image.Image, string, error) {
 	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
 	img.Set(0, 0, color.White)

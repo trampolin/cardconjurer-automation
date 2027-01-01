@@ -95,6 +95,57 @@ describe('JobPage', () => {
     expect(q('status-list')).toBeNull();
   });
 
+  it('shows the lookup text and an indeterminate bar while resolving, tiles without set', () => {
+    http.expectOne('/api/jobs/j1').flush(
+      makeJob({
+        decklistFormat: 'names',
+        resolving: true,
+        cards: [makeCard({ index: 0, name: 'sol ring', set: null, collectorNumber: null })],
+      }),
+    );
+    fixture.detectChanges();
+    expect(q('resolving-text')?.textContent).toContain('Looking up printings on Scryfall…');
+    expect(q('progress')?.getAttribute('mode')).toBe('indeterminate');
+    const tile = el.querySelector('[data-testid="card-tile"]')!;
+    expect(tile.textContent).not.toContain('null');
+    expect(tile.querySelector('.ph-set')).toBeNull();
+  });
+
+  it('replaces the job on a resolved event', () => {
+    http.expectOne('/api/jobs/j1').flush(
+      makeJob({
+        decklistFormat: 'names',
+        resolving: true,
+        cards: [
+          makeCard({ index: 0, name: 'sol ring', set: null, collectorNumber: null }),
+          makeCard({ index: 1, name: 'nope', set: null, collectorNumber: null }),
+        ],
+      }),
+    );
+    fixture.detectChanges();
+    sources[0].emit(
+      'resolved',
+      makeJob({
+        decklistFormat: 'names',
+        resolving: false,
+        summary: { rendered: 0, skipped: 0, failed: 1, notProcessed: 0, pending: 1 },
+        cards: [
+          makeCard({ index: 0, name: 'Sol Ring', set: 'lea', collectorNumber: '269' }),
+          makeCard({ index: 1, name: 'nope', set: null, collectorNumber: null, status: 'failed', error: 'not found' }),
+        ],
+      }),
+    );
+    fixture.detectChanges();
+    expect(q('resolving-text')).toBeNull();
+    expect(q('progress')?.getAttribute('mode')).toBe('determinate');
+    const tiles = el.querySelectorAll('[data-testid="card-tile"]');
+    expect(tiles[0].textContent).toContain('Sol Ring');
+    expect(tiles[0].textContent).toContain('lea 269');
+    expect(tiles[1].getAttribute('data-status')).toBe('failed');
+    expect(tiles[1].querySelector('[data-testid="card-error"]')?.textContent).toContain('not found');
+    expect(tiles[1].textContent).not.toContain('null');
+  });
+
   it('renders each final status with its badge and keeps the grid when done', () => {
     http.expectOne('/api/jobs/j1').flush(makeJob());
     fixture.detectChanges();

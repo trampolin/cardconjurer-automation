@@ -79,6 +79,18 @@ describe('NewRun', () => {
     expect(runButton().disabled).toBeTrue();
   });
 
+  it('labels the decklist field, hints both formats and accepts .csv and .txt', () => {
+    expect(el.querySelector('mat-label')?.textContent).toContain('Project name');
+    expect(el.textContent).toContain('Decklist');
+    expect(el.textContent).not.toContain('Decklist (CSV)');
+    expect(el.textContent).toContain('oldest printing');
+    expect(el.textContent).toContain('Upload file');
+    const accept = q<HTMLInputElement>('decklist-file')!.getAttribute('accept')!;
+    expect(accept).toContain('.csv');
+    expect(accept).toContain('.txt');
+    expect(accept).toContain('text/plain');
+  });
+
   it('rejects workers outside 1..maxWorkers', () => {
     type('project', 'deck');
     type('decklist-text', 'x');
@@ -96,7 +108,7 @@ describe('NewRun', () => {
     expect(q('decklist-file-name')?.textContent).toContain('My Deck.csv');
     pickFile('decklist-file', new File(['x'], 'second.csv'));
     expect(q<HTMLInputElement>('project')!.value).toBe('My Deck');
-    (el.querySelector('button[aria-label="Remove CSV file"]') as HTMLButtonElement).click();
+    (el.querySelector('button[aria-label="Remove decklist file"]') as HTMLButtonElement).click();
     fixture.detectChanges();
     expect(q('decklist-file-name')).toBeNull();
   });

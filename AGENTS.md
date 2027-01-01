@@ -13,9 +13,10 @@ removed in phase 3 (`docs/design-renderer.md`).
 | Path | What |
 |---|---|
 | `main.go` | CLI entry point (flags, project naming, wiring of the pipeline) |
-| `pkg/decklist_parser` | CSV decklist -> `common.CardInfo` |
+| `pkg/decklist_parser` | Decklist (4-column CSV or name list, detected) -> `common.CardInfo` |
 | `pkg/common` | Shared `CardInfo` interface, file naming |
 | `pkg/scryfall` | Rate-limited, cached Scryfall client: batch lookup, `art_crop`, mapping to `render.Card` |
+| `pkg/resolver` | Oldest-printing lookup for name-list rows without set and number, shared by CLI and API |
 | `pkg/artwork` | Finds the custom artwork file for a card face |
 | `pkg/render` | Native 7th edition renderer, embedded assets, golden image tests |
 | `pkg/pipeline` | Worker pool: lookup -> artwork -> render -> atomic PNG write, one `report.Result` per card; `RenderCard` / `WriteCard` for single-card re-renders |
@@ -31,16 +32,19 @@ removed in phase 3 (`docs/design-renderer.md`).
 
 ## Pipeline
 
-CSV -> `decklist_parser` -> card list (filtered by `--cards-filter`) -> `pipeline.Run`
+CSV or name list -> `decklist_parser` (format detected from the first line) -> card list
+(filtered by `--cards-filter`) -> oldest-printing lookup for name-list rows without set
+and number (writes the resolved `<stem>.csv`) -> `pipeline.Run`
 (one batch Scryfall lookup, then N workers: artwork -> render -> write PNG)
--> output channel -> `mpc.Run` writes `<project>.xml` next to the CSV.
+-> output channel -> `mpc.Run` writes `<project>.xml` next to the decklist.
 Supported Scryfall layouts: `normal` (incl. planeswalkers), `transform` and `modal_dfc`
 (front and back PNG), `split` with two halves (classic, fuse, Rooms; one PNG), `saga`
 (retro saga frame, also Saga faces of DFCs and creature sagas). Other
 layouts, aftermath and split cards with 3+ halves fail clearly (`docs/special-layouts.md`).
 
-CLI: `go run . [--workers N] [--skip-existing] [--cards-filter "A,B"] [--cardback back.png] [--input artworks/] [--output cards/] [--dark-text-on-white] [--modern-tap] [--bottom-text "..."] [--scryfall-cache dir] path/to/deck.csv`
-(`--workers` defaults to the number of CPUs; `--bottom-text` defaults to
+CLI: `go run . [--workers N] [--skip-existing] [--cards-filter "A,B"] [--cardback back.png] [--input artworks/] [--output cards/] [--dark-text-on-white] [--modern-tap] [--bottom-text "..."] [--scryfall-cache dir] path/to/deck.csv|deck.txt`
+(the decklist is the 4-column CSV or a plain name list such as `4 Forest` / `Sol Ring`,
+rules in `docs/api.md`, "Decklist formats"; `--workers` defaults to the number of CPUs; `--bottom-text` defaults to
 `Proxy - not for sale`, an explicit empty or whitespace-only value omits the line; `--scryfall-cache`
 defaults to `<user cache dir>/cardconjurer-automation/scryfall`.)
 

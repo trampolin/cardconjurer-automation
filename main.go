@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -26,6 +27,7 @@ import (
 	"cardconjurer-automation/pkg/pipeline"
 	"cardconjurer-automation/pkg/render"
 	"cardconjurer-automation/pkg/report"
+	"cardconjurer-automation/pkg/resolver"
 	"cardconjurer-automation/pkg/runner"
 	"cardconjurer-automation/pkg/scryfall"
 )
@@ -115,6 +117,109 @@ func resolveCardback(path string) (string, error) {
 	return abs, nil
 }
 
+// resolveNameList looks up the printings of a name list and writes the resolved
+// CSV next to the decklist (see writeResolvedCSV). all is every row of the list,
+// filtered the rows that are rendered (the cards filter, a subset of all).
+// The lookup covers all rows, so the CSV holds the whole deck.
+//
+// It returns the cards to render (looked-up or pinned rows of filtered, in
+// order) and a failed result for every row of filtered that was not found. A
+// closed stop channel or a cancelled ctx ends it with an error before anything
+// is written.
+func resolveNameList(ctx context.Context, finder resolver.Finder, logger *zap.SugaredLogger,
+	decklistPath string, all, filtered []common.CardInfo, stop <-chan struct{}) ([]common.CardInfo, []report.Result, error) {
+	res, err := resolver.Resolve(ctx, finder, logger, all, stop)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	for i, c := range all {
+		if res.Cards[i] != nil {
+			continue
+		}
+		if card, ok := c.(*decklist_parser.Card); ok && card.Line > 0 {
+			logger.Warnw("Name not resolved, left out of the resolved CSV", "line", card.Line, "name", c.GetNameFront(), "error", res.Errs[i])
+		} else {
+			logger.Warnw("Name not resolved, left out of the resolved CSV", "name", c.GetNameFront(), "error", res.Errs[i])
+		}
+	}
+
+	data, _, err := decklist_parser.WriteResolvedCSV(res.Cards)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := writeResolvedCSV(logger, decklistPath, data); err != nil {
+		return nil, nil, err
+	}
+
+	var cards []common.CardInfo
+	var failed []report.Result
+	for _, p := range decklist_parser.RowIndexes(all, filtered) {
+		if p < 0 {
+			continue // cannot happen: filtered is a subset of all
+		}
+		if res.Cards[p] != nil {
+			cards = append(cards, res.Cards[p])
+			continue
+		}
+		failed = append(failed, report.Result{Card: all[p], Status: report.StatusFailed, Err: res.Errs[p]})
+	}
+	return cards, failed, nil
+}
+
+// resolvedCSVPath is <decklist dir>/<decklist stem>.csv.
+func resolvedCSVPath(decklistPath string) string {
+	base := filepath.Base(decklistPath)
+	stem := strings.TrimSuffix(base, filepath.Ext(base))
+	return filepath.Join(filepath.Dir(decklistPath), stem+".csv")
+}
+
+// writeResolvedCSV writes data to the resolved CSV path of decklistPath. An
+// existing file is overwritten with a warning; the decklist itself (a name list
+// saved as .csv) is never overwritten: a warning and no write.
+func writeResolvedCSV(logger *zap.SugaredLogger, decklistPath string, data []byte) error {
+	out := resolvedCSVPath(decklistPath)
+	if in, err := os.Stat(decklistPath); err == nil {
+		if st, err := os.Stat(out); err == nil && os.SameFile(in, st) {
+			logger.Warnw("The decklist is itself the resolved CSV path, so the resolved CSV was not written: rename the name list to .txt (e.g. deck.txt) to get deck.csv with the found printings", "path", out)
+			return nil
+		}
+	}
+	if _, err := os.Stat(out); err == nil {
+		logger.Warnw("Overwriting existing CSV with the resolved decklist", "path", out)
+	}
+	if err := writeFileAtomic(out, data); err != nil {
+		return fmt.Errorf("write resolved decklist %q: %w", out, err)
+	}
+	logger.Infow("Resolved decklist written", "path", out)
+	return nil
+}
+
+// writeFileAtomic writes data to a temp file in the target folder and renames it.
+func writeFileAtomic(path string, data []byte) (err error) {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	defer func() {
+		if err != nil {
+			_ = os.Remove(name) // best-effort cleanup; err is returned
+		}
+	}()
+	if _, err = tmp.Write(data); err != nil {
+		_ = tmp.Close() // the write error is the one to report
+		return err
+	}
+	if err = tmp.Close(); err != nil {
+		return err
+	}
+	if err = os.Chmod(name, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(name, path)
+}
+
 // newLogger builds the production zap logger used by both modes.
 func newLogger() (*zap.Logger, error) {
 	cfg := zap.NewProductionConfig()
@@ -173,8 +278,8 @@ func run() int {
 	}
 
 	if flag.NArg() < 1 {
-		sugar.Error("Error: Path to CSV file must be provided as an argument.")
-		sugar.Info("Usage: ./program [flags] <csv-file>")
+		sugar.Error("Error: Path to a decklist (4-column CSV or list of card names) must be provided as an argument.")
+		sugar.Info("Usage: ./program [flags] <decklist.csv|decklist.txt>")
 		flag.Usage()
 		return 1
 	}
@@ -209,9 +314,13 @@ func run() int {
 		return report.ExitFailure
 	}
 
-	decklist, err := dp.Parse()
+	decklist, format, err := dp.ParseWithFormat()
 	if err != nil {
 		sugar.Errorw("Could not parse decklist", "error", err)
+		return report.ExitFailure
+	}
+	if format == decklist_parser.FormatNames && len(decklist) == 0 {
+		sugar.Errorw("Could not parse decklist", "error", "the name list has no card rows")
 		return report.ExitFailure
 	}
 
@@ -235,6 +344,40 @@ func run() int {
 		renderOpts = append(renderOpts, render.WithModernTapSymbol())
 	}
 
+	// First signal: graceful stop (before rendering starts it ends the lookup).
+	// Second signal: cancel the context (hard). Third signal: default Go
+	// behavior (signal.Stop was called) kills the process.
+	var interrupted atomic.Bool
+	var rnPtr atomic.Pointer[runner.Runner]
+	lookupStop := make(chan struct{})
+	var stopOnce sync.Once
+	stopAll := func() {
+		stopOnce.Do(func() { close(lookupStop) })
+		if r := rnPtr.Load(); r != nil {
+			r.Stop()
+		}
+	}
+	sigCh := make(chan os.Signal, 2)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sigCh)
+	sigDone := make(chan struct{})
+	defer close(sigDone)
+	go watchSignals(sigCh, sigDone, sugar, stopAll, cancel, func() { signal.Stop(sigCh) }, &interrupted)
+
+	var lookupFailed []report.Result
+	if format == decklist_parser.FormatNames {
+		sugar.Infow("Name list: looking up the oldest paper printing on Scryfall", "rows", len(decklist))
+		cardList, lookupFailed, err = resolveNameList(ctx, sfClient, sugar, csvFile, decklist, cardList, lookupStop)
+		if err != nil {
+			if errors.Is(err, resolver.ErrStopped) || errors.Is(err, context.Canceled) {
+				sugar.Warnw("Interrupted during the printing lookup: nothing rendered, no XML order written", "error", err)
+				return report.ExitInterrupted
+			}
+			sugar.Errorw("Could not resolve the name list", "error", err)
+			return report.ExitFailure
+		}
+	}
+
 	rn, err := runner.New(runner.Config{
 		Pipeline: pipeline.Config{
 			Workers:       *workers,
@@ -254,18 +397,16 @@ func run() int {
 		sugar.Errorw("Could not create the render pipeline", "error", err)
 		return report.ExitFailure
 	}
-
-	// First signal: graceful stop. Second signal: cancel the context (hard).
-	// Third signal: default Go behavior (signal.Stop was called) kills the process.
-	var interrupted atomic.Bool
-	sigCh := make(chan os.Signal, 2)
-	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-	defer signal.Stop(sigCh)
-	sigDone := make(chan struct{})
-	defer close(sigDone)
-	go watchSignals(sigCh, sigDone, sugar, rn.Stop, cancel, func() { signal.Stop(sigCh) }, &interrupted)
+	rnPtr.Store(rn)
+	select {
+	case <-lookupStop:
+		rn.Stop() // the stop arrived between the lookup and the runner
+	default:
+	}
 
 	outcome := rn.Run(ctx)
+	outcome.Results = append(outcome.Results, lookupFailed...)
+	outcome.Summary = report.Summarize(outcome.Results)
 
 	summary := outcome.Summary
 	if outcome.XMLErr != nil {

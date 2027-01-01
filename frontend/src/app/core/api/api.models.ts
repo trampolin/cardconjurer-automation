@@ -37,8 +37,8 @@ export interface XmlInfo {
 export interface CardResult {
   index: number;
   name: string;
-  set: string;
-  collectorNumber: string;
+  set: string | null;
+  collectorNumber: string | null;
   count: number;
   status: CardStatus;
   error: string | null;
@@ -53,6 +53,8 @@ export interface Job {
   id: string;
   project: string;
   state: JobState;
+  decklistFormat: 'csv' | 'names';
+  resolving: boolean;
   createdAt: string;
   finishedAt: string | null;
   options: JobOptions;

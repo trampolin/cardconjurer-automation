@@ -39,7 +39,8 @@ func New(filename string) (*DecklistParser, error) {
 	return &DecklistParser{filename: filename}, nil
 }
 
-// Parse reads the decklist. It returns a fresh slice on every call.
+// Parse reads the decklist as a 4-column CSV (see ParseReader). It returns a
+// fresh slice on every call. ParseWithFormat also accepts name lists.
 func (c *DecklistParser) Parse() ([]common.CardInfo, error) {
 	file, err := os.Open(c.filename)
 	if err != nil {
@@ -48,6 +49,16 @@ func (c *DecklistParser) Parse() ([]common.CardInfo, error) {
 	defer file.Close()
 
 	return ParseReader(c.filename, file)
+}
+
+// ParseWithFormat reads the decklist, detecting CSV or name list (DetectFormat),
+// and returns the format too.
+func (c *DecklistParser) ParseWithFormat() ([]common.CardInfo, Format, error) {
+	data, err := os.ReadFile(c.filename)
+	if err != nil {
+		return nil, "", fmt.Errorf("read decklist %q: %w", c.filename, err)
+	}
+	return ParseAuto(c.filename, data)
 }
 
 // IsHeaderRow is the single rule for the optional header row: the first record

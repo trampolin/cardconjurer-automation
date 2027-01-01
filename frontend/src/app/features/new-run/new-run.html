@@ -20,7 +20,7 @@
   </mat-form-field>
 
   <mat-form-field appearance="outline">
-    <mat-label>Decklist (CSV)</mat-label>
+    <mat-label>Decklist</mat-label>
     <textarea
       matInput
       rows="10"
@@ -29,19 +29,19 @@
       placeholder="count,name,set,collector number&#10;4,Llanowar Elves,7ed,253&#10;1,&quot;Alexi, Zephyr Mage&quot;,pcy,28"
     ></textarea>
     <mat-hint>
-      Four columns: count, name, set, collector number. Optional header row. Quote names
-      containing commas; double-faced cards as "Front // Back".
+      CSV (count,name,set,collector) or one card per line: 4 Forest, Sol Ring, 1 Sol Ring
+      (C21) 263. Cards without set and number use their oldest printing.
     </mat-hint>
   </mat-form-field>
 
   <div class="row">
-    <input #deck type="file" accept=".csv,text/csv,text/plain" hidden (change)="onDecklistFile($event)" data-testid="decklist-file" />
+    <input #deck type="file" accept=".csv,.txt,text/csv,text/plain" hidden (change)="onDecklistFile($event)" data-testid="decklist-file" />
     <button mat-stroked-button type="button" (click)="deck.click()">
-      <mat-icon>upload_file</mat-icon> Upload CSV
+      <mat-icon>upload_file</mat-icon> Upload file
     </button>
     @if (decklistFile(); as f) {
       <span data-testid="decklist-file-name">{{ f.name }}</span>
-      <button mat-icon-button type="button" aria-label="Remove CSV file" (click)="clearDecklistFile()">
+      <button mat-icon-button type="button" aria-label="Remove decklist file" (click)="clearDecklistFile()">
         <mat-icon>close</mat-icon>
       </button>
     }

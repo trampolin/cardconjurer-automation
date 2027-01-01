@@ -1,9 +1,13 @@
 ---
 name: decklist-formats
-description: Decklist input formats for cardconjurer-automation - the implemented 4-column CSV (count,name,set,collector number) with header, BOM, trimming and validation rules, multi-face names with " // ", project and file naming (incl. back faces from Scryfall), plus Moxfield and Archidekt text/CSV exports and their unofficial URL APIs. Use when parsing, validating or importing decklists, changing pkg/decklist_parser or pkg/common naming, or building the web UI decklist step.
+description: Decklist input formats for cardconjurer-automation - the implemented 4-column CSV (count,name,set,collector number) with header, BOM, trimming and validation rules, the implemented name list (one card per line, optional count, optional pinned printing, oldest printing otherwise) with format detection and the resolved CSV, multi-face names with " // ", project and file naming (incl. back faces from Scryfall), plus Moxfield and Archidekt exports and their unofficial URL APIs. Use when parsing, validating or importing decklists, changing pkg/decklist_parser, pkg/resolver or pkg/common naming, or building the web UI decklist step.
 ---
 
 # Decklist formats
+
+Two formats are implemented: the 4-column CSV and the name list. The format is
+detected from the input (see "Detection"); full contract in `docs/api.md`, "Decklist
+formats", user decisions in `docs/design-renderer.md`, "Name-list decklists".
 
 ## Current format: 4-column CSV (implemented)
 
@@ -48,6 +52,8 @@ Rules as implemented:
   (`common.IsDoubleFacedLayout`: `transform`, `modal_dfc`, ...), not by `//`. Split,
   adventure and flip cards have `//` but one physical face; a split row renders one
   PNG with both halves.
+- `ParseReader` and `DecklistParser.Parse()` are CSV only; `ParseAuto` and
+  `DecklistParser.ParseWithFormat()` detect the format (CLI and API use those).
 
 Rewriting a row (web UI printing switch, `pkg/decklist_parser/update_row.go`):
 - `UpdateRow(data, dataRow, oldSet, oldCollector, newSet, newCollector)` replaces the
@@ -61,7 +67,7 @@ Rewriting a row (web UI printing switch, `pkg/decklist_parser/update_row.go`):
   rows); cards not in `all` get -1.
 
 Naming (single source of truth `pkg/common/naming.go`):
-- Project name = `common.SanitizeProjectName(<csv file stem>)`; fallback `project`.
+- Project name = `common.SanitizeProjectName(<decklist file stem>)`; fallback `project`.
 - `SanitizeName`: lowercase ASCII, diacritics transliterated (`ö` -> `o`, `æ` ->
   `ae`), spaces -> `_`, other punctuation dropped; non-Latin scripts sanitize to empty.
 - `CardStem` = `<front name>_<set>_<collector>` (MPC `<id>` stem), `CardFileName` =
@@ -97,21 +103,68 @@ commas, straight vs typographic apostrophes (`'` vs `’`), non-ASCII names
 (`Mjölnir`, `Lim-Dûl`), missing trailing newline, `//` and 3+ face names, count > 1,
 the same name in two printings, punctuated collectors.
 
-## Text decklists (not implemented)
+## Detection (implemented)
 
-The common plain-text form used by Moxfield, Archidekt and MTG Arena:
+`decklist_parser.DetectFormat(data)` / `ParseAuto(source, data)` in
+`pkg/decklist_parser/names.go`. After stripping a BOM, the first non-blank line
+decides: CSV if it parses as a CSV record with at least 2 fields whose trimmed first
+field is an integer or `count` (case-insensitive); otherwise a name list. So
+`1,Island,lea` (3 fields) goes to the CSV parser and fails with its line-1 error, while
+`1 Urza, Lord High Artificer`, `Alexi, Zephyr Mage` and `a,b,c,d` are name lists. File
+names and extensions play no role; mixing formats is not supported.
+
+## Name list (implemented)
+
+Parser `ParseNames` in `pkg/decklist_parser/names.go` (the card's input line is kept in
+`Card.Line`). One card per line, trimmed:
 
 ```
-1 Sol Ring (C21) 263
-1 Brass's Tunnel-Grinder // Tecutlan, the Searing Rift (LCI) 135
-4 Lightning Bolt
+# comment
+// also a comment
+Deck
+sol ring
+4 forest
+4x Wild Mongrel
+1 Sol Ring (C21) 263 *F*
+Sideboard:
+Fire // Ice
 ```
 
-Pattern: `<count>[x] <name> [(<SET>) <collector>] [*F*] [#tags / [category]]`.
-Archidekt text adds `1x` counts and `[Category]` suffixes; Arena adds section headers
-(`Deck`, `Sideboard`, `Commander`). Lines without set/number need resolving via
-Scryfall (see the `scryfall-api` skill); ask the user which printing policy to use.
-Before implementing, get a real export from the user and turn it into `testdata/`.
+- Blank lines, `#` and `//` comments and section headers (`Deck`, `Main`,
+  `Mainboard`, `Sideboard`, `Commander`, `Companion`, `Maybeboard`, case-insensitive,
+  optional `:`) are ignored; the cards of every section are included.
+- Card line: `[<count>[x|X]] <name> [(<SET>) <collector>] [*F*|*E*]`. The count is
+  optional (default 1), must be >= 1 and must be followed by whitespace (`4xForest`
+  and `x Forest` are names). A name starting with a number needs an explicit count
+  (`1 7 Dwarves`). `(SET) 123` pins that printing (row behaves like a CSV row). A
+  trailing `*F*` / `*E*` is ignored. Faces split on ` // ` like the CSV.
+- Errors carry the 1-based input line (bad count, empty name or face, no card rows).
+- Not supported: Archidekt `[Category]` suffixes and Moxfield `#tags`; they would end
+  up in the name and fail the lookup.
+
+Oldest printing for rows without a pin (`pkg/resolver.Resolve`, shared by CLI and API;
+Scryfall side in the `scryfall-api` skill, `Client.OldestPrinting`):
+- One search per distinct front name (`scryfall.NormalizeName`: lowercase, trimmed,
+  inner whitespace collapsed; `resolver.NameKey` uses it), sequential, stoppable by a
+  stop channel (graceful) and ctx (hard); either returns an error and no partial
+  result.
+- Paper only, no oversized, no gold border, no memorabilia sets; promos count.
+  Earliest `released_at`, then lowest collector number (numeric prefix first), then set
+  code (`scryfall.PickOldest`). All copies of a row use that one printing
+  (`4 forest` -> lea 294).
+- After the lookup the row's name is Scryfall's `name`; a name Scryfall does not know
+  fails only that row (`*scryfall.NoPrintingError`, matches `ErrNotFound`).
+
+Resolved CSV (`WriteResolvedCSV(cards)` returns the bytes and the data-row index per
+card, -1 for left-out rows): header `count,name,set,collector`, rows in list order,
+looked-up rows with Scryfall's name, pinned rows as written, not-found rows left out.
+- CLI: `<input dir>/<input stem>.csv`, written atomically after the lookup and before
+  rendering; an existing file is overwritten with a warning; never the input file
+  itself (a name list saved as `.csv` gets a warning to rename it to `.txt`).
+- API: the list as received is saved as `<project>/<project>.txt`; the resolved
+  `<project>/<project>.csv` is written after the lookup (not on a stop during it).
+- The cards filter matches the front name as written (before the lookup); every row
+  is still looked up so the CSV holds the whole deck.
 
 ## URL import (not implemented, needs a product decision)
 
@@ -132,4 +185,6 @@ Paste and upload of text/CSV exports is the safe default.
 
 Everything is parsed into `common.CardInfo` (count, raw name, front and back names,
 set, collector number). New formats add a parser that produces the same model; the
-rest of the pipeline must not care about the source format.
+rest of the pipeline must not care about the source format. Name-list rows without a
+pin have an empty set and collector number until `pkg/resolver` fills them in; only
+resolved rows reach `pkg/pipeline`.

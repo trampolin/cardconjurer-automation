@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +15,7 @@ import (
 	"cardconjurer-automation/pkg/decklist_parser"
 	"cardconjurer-automation/pkg/pipeline"
 	"cardconjurer-automation/pkg/render"
+	"cardconjurer-automation/pkg/resolver"
 	"cardconjurer-automation/pkg/runner"
 )
 
@@ -32,7 +32,10 @@ type jobRequest struct {
 	project      string // sanitized
 	decklistData []byte
 	cards        []common.CardInfo // after the filter
-	rows         []int             // data row in the CSV of each card of cards
+	rows         []int             // data row in the CSV of each card of cards (CSV only)
+	format       decklist_parser.Format
+	all          []common.CardInfo // name list only: every row, before the filter
+	allIdx       []int             // name list only: index in all of each card of cards
 	opts         optionsJSON
 	cardback     []byte // nil: none uploaded
 	cardbackExt  string // ".png" or ".jpg" when uploaded
@@ -183,13 +186,14 @@ func (a *Api) parseRequest(w http.ResponseWriter, r *http.Request) (*jobRequest,
 	default:
 		return nil, newError(http.StatusBadRequest, codeInvalidRequest, "decklist or decklistText is required")
 	}
-	all, err := decklist_parser.ParseReader("", bytes.NewReader(req.decklistData))
+	all, format, err := decklist_parser.ParseAuto("", req.decklistData)
 	if err != nil {
 		return nil, newError(http.StatusBadRequest, codeInvalidDecklist, "%s", oneLine(err))
 	}
 	if len(all) == 0 {
 		return nil, newError(http.StatusBadRequest, codeInvalidDecklist, "decklist has no card rows")
 	}
+	req.format = format
 
 	o := &req.opts
 	if o.SkipExisting, e = f.parseBool("skipExisting"); e != nil {
@@ -229,6 +233,12 @@ func (a *Api) parseRequest(w http.ResponseWriter, r *http.Request) (*jobRequest,
 		}
 	}
 	req.rows = decklist_parser.RowIndexes(all, req.cards)
+	if format == decklist_parser.FormatNames {
+		// The rows of the resolved CSV are known after the lookup.
+		req.all = all
+		req.allIdx = req.rows
+		req.rows = nil
+	}
 
 	if f.cardback != nil {
 		if req.cardbackExt, e = sniffCardback(f.cardback); e != nil {
@@ -311,7 +321,11 @@ func (a *Api) startJob(req *jobRequest) (*job, *apiError) {
 			return nil, internalError(a, "could not create the project folder", err)
 		}
 	}
-	if err := writeFileAtomic(filepath.Join(dir, req.project+".csv"), req.decklistData); err != nil {
+	decklistFile := req.project + ".csv"
+	if req.format == decklist_parser.FormatNames {
+		decklistFile = req.project + ".txt"
+	}
+	if err := writeFileAtomic(filepath.Join(dir, decklistFile), req.decklistData); err != nil {
 		return nil, internalError(a, "could not write the decklist", err)
 	}
 	cardbackName, err := saveCardback(dir, req)
@@ -339,20 +353,34 @@ func (a *Api) startJob(req *jobRequest) (*job, *apiError) {
 		Scryfall:      a.cfg.Scryfall,
 		Render:        a.cfg.Render,
 	}
-	rn, err := runner.New(runner.Config{
+	rcfg := runner.Config{
 		Pipeline:    plCfg,
 		ProjectPath: dir,
 		CardBack:    cardbackPath,
 		OnResult:    j.onResult,
-	}, a.logger.With("job", id), req.cards)
+	}
+	j.plCfg = plCfg
+	j.csvPath = filepath.Join(dir, req.project+".csv")
+	j.cardbackPath = cardbackPath
+
+	if req.format == decklist_parser.FormatNames {
+		j.format = string(decklist_parser.FormatNames)
+		j.resolving = true
+		j.lookupStop = make(chan struct{})
+		a.jobs[id] = j
+		a.latest[req.project] = j
+		a.running = j
+		a.logger.Infow("Job started", "job", id, "project", req.project, "cards", len(req.cards), "workers", opts.Workers, "format", "names")
+		go a.runNameList(j, req, rcfg)
+		return j, nil
+	}
+
+	rn, err := runner.New(rcfg, a.logger.With("job", id), req.cards)
 	if err != nil {
 		return nil, internalError(a, "could not create the render pipeline", err)
 	}
 	j.rn = rn
-	j.plCfg = plCfg
-	j.csvPath = filepath.Join(dir, req.project+".csv")
 	j.csvRows = req.rows
-	j.cardbackPath = cardbackPath
 	a.jobs[id] = j
 	a.latest[req.project] = j
 	a.running = j
@@ -365,6 +393,51 @@ func (a *Api) startJob(req *jobRequest) (*job, *apiError) {
 			"failed", len(out.Summary.Failed), "notProcessed", len(out.Summary.NotProcessed), "xmlWritten", out.XMLWritten)
 	}()
 	return j, nil
+}
+
+// runNameList is the body of a name-list job: look up the printings, write the
+// resolved CSV, then render like a CSV job.
+func (a *Api) runNameList(j *job, req *jobRequest, rcfg runner.Config) {
+	logger := a.logger.With("job", j.id)
+	res, err := resolver.Resolve(a.baseCtx, a.cfg.Scryfall, logger, req.all, j.lookupStop)
+	if err != nil {
+		logger.Infow("Job stopped during the printing lookup", "error", err)
+		j.abortLookup("stopped before the printings were looked up", true)
+		return
+	}
+	data, rowsAll, err := decklist_parser.WriteResolvedCSV(res.Cards)
+	if err == nil {
+		err = writeFileAtomic(j.csvPath, data)
+	}
+	if err != nil {
+		logger.Errorw("Could not write the resolved decklist", "error", err)
+		j.abortLookup("could not write the resolved decklist", false)
+		return
+	}
+
+	// Job cards are the filtered rows of the list; map them to the lookup result.
+	resolved := make([]common.CardInfo, len(req.allIdx))
+	errs := make([]error, len(req.allIdx))
+	rows := make([]int, len(req.allIdx))
+	var renderable []common.CardInfo
+	for i, p := range req.allIdx {
+		resolved[i], errs[i], rows[i] = res.Cards[p], res.Errs[p], rowsAll[p]
+		if resolved[i] != nil {
+			renderable = append(renderable, resolved[i])
+		}
+	}
+	rn, err := runner.New(rcfg, logger, renderable)
+	if err != nil {
+		logger.Errorw("Could not create the render pipeline", "error", err)
+		j.abortLookup("could not create the render pipeline", false)
+		return
+	}
+	j.applyResolution(resolved, errs, rows, rn)
+
+	out := rn.Run(a.baseCtx)
+	j.finish(out, a.baseCtx.Err() != nil && len(out.Summary.NotProcessed) > 0)
+	logger.Infow("Job finished", "rendered", out.Summary.Rendered, "skipped", out.Summary.Skipped,
+		"failed", len(out.Summary.Failed), "notProcessed", len(out.Summary.NotProcessed), "xmlWritten", out.XMLWritten)
 }
 
 // saveCardback stores an uploaded cardback or finds the one of an earlier run.

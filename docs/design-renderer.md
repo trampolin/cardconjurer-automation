@@ -60,6 +60,20 @@ golden images.
 | Live check | After the change, the tester may run one CLI run against Scryfall with 1-3 cards into a temp dir. |
 | Dark text scope (user, 2027-01-01) | `--dark-text-on-white` / `WithDarkTextOnWhite` applies to the white frame `w` and to the colorless non-artifact frame `c` (normal cards, planeswalkers, DFC faces, split halves, the colorless saga frame). Artifacts (`a`) and lands (`l`, incl. colorless lands) keep white text. Flag and option names stay unchanged. |
 
+### Name-list decklists (user, 2027-01-01)
+
+Full rules in `docs/api.md`, "Decklist formats" (shared by CLI and web UI).
+
+| Topic | Decision |
+|---|---|
+| Input | Besides the 4-column CSV, a plain list of card names, one per line, optional count (`sol ring`, `4 forest`). Accepted by the CLI (any file, e.g. `deck.txt`) and the web UI (text box and upload); the format is detected from the first non-blank line. |
+| Printing | Rows without set and number get the **oldest printing**: paper only, no oversized, no gold-bordered reprints (World Championship decks, Collectors' Edition), no memorabilia sets; promos count. |
+| Several arts in the oldest set | One printing for all copies: the lowest collector number (`4 forest` -> 4 x lea 294). Other arts via the card modal. |
+| Extra syntax | `4x Forest` counts; `(SET) 123` at the end pins that printing (Moxfield/Arena exports); comments (`#`, `//`) and section headers (`Deck`, `Sideboard`, `Commander`, ...) are ignored. Orchestrator additions (not asked): cards of all sections are included; a trailing `*F*` / `*E*` is ignored. |
+| Web timing | The lookup runs inside the job (RUN returns at once, placeholder tiles while looking up, Stop works); an unknown name fails only its card. |
+| Resolved CSV | The found printings are written as a normal CSV: web `<project>/<project>.csv`, CLI `<input stem>.csv` next to the input, so later runs and card edits use them. CLI overwrites an existing file with a warning (orchestrator assumption, not asked) but never the input file itself. |
+| Scryfall check (2027-01-01) | `/cards/collection` with `name` identifiers does not match full split names (`Fire // Ice` is not_found), but the exact-name search `!"fire"` finds Fire // Ice; lowercase and missing diacritics match. Hence one `/cards/search` per distinct front name (2/s, about 50 s for a new 100-card deck, cached afterwards). |
+
 ### Planeswalkers (user, 2026-12-31)
 
 First layout of phase 6. Inventory of the other layouts: `docs/special-layouts.md`.

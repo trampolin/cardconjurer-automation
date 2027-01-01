@@ -17,6 +17,7 @@ in the same change.
 | Double-faced cards (2026-12-31) | Tiles of cards with a back (`backThumbnailUrl` set) show the front thumbnail plus a small flip icon button in the top right corner; the button toggles the tile between front and back thumbnail (per tile, not persisted). Cards without a back look as before. (Clicking the image opened the full-size PNG in a new tab until 2027-01-01; it now opens the card modal.) |
 | Card modal (2027-01-01) | Clicking a tile with an image opens a modal dialog with the full-size rendered card; double-faced cards show front and back side by side. Previous / Next buttons and the Left / Right arrow keys move through the cards that have an image, in decklist order (no wrap-around). The modal has: a versions grid with one tile per distinct artwork of the card on Scryfall (paper printings only, the full Scryfall card image per tile with set, collector number, year and artist), and per face an upload of custom artwork and a Clear button. |
 | Choosing a version (2027-01-01) | Switches the printing: the row's set and collector number become the chosen printing, so art, artist and flavor text come from it. The card is re-rendered, the row in `<project>.csv` is updated, the PNG gets its new file name (the old one is removed) and the XML order is rewritten, so a later run keeps the choice. |
+| Name-list decklists (2027-01-01) | The decklist (text or upload) may also be a plain list of card names, one per line, optional count (`4 Forest`, `4x Forest`, `Sol Ring`), optional pinned printing (`1 Sol Ring (C21) 263`), comments and section headers. The format is detected automatically. Lines without a pinned printing get the **oldest paper printing** (details in "Decklist formats" below). The lookup runs inside the job (RUN returns at once); unknown names fail only their own card. |
 | Custom artwork in the modal (2027-01-01) | Per face: upload a PNG or JPEG (saved as `artworks/<face name>.png`, the file the pipeline looks for) or clear the existing custom artwork; both re-render the card. Custom artwork keeps winning over Scryfall art, so choosing a version on a card with custom artwork changes printing data (artist, flavor) but not the art; the modal says so (orchestrator assumption, not asked). |
 
 ## Server
@@ -68,7 +69,7 @@ body:
 |---|---|---|
 | `invalid_request` | 400 | Malformed multipart body, unknown content type, both or neither of `decklist` / `decklistText` |
 | `invalid_project` | 400 | `project` missing, or has no letters or digits |
-| `invalid_decklist` | 400 | CSV does not parse (message carries the line number), or it has no card rows |
+| `invalid_decklist` | 400 | CSV or name list does not parse (message carries the line number), or it has no card rows |
 | `invalid_option` | 400 | `workers` not an integer in 1..64, a boolean field not `true`/`false`, cards filter matches no card |
 | `invalid_cardback` | 400 | Cardback is not a PNG or JPEG (sniffed from the content, not the file name) |
 | `invalid_artwork` | 400 | Uploaded artwork is missing, or not a PNG or JPEG (sniffed), cannot be decoded, is above 100 megapixels, or the face name cannot be a file name (`/`, `\`, NUL, `.`, `..`, longer than 251 bytes) |
@@ -87,6 +88,94 @@ body:
 
 A known `/api/` route called with the wrong method returns 405 with code
 `invalid_request`. Unknown non-API paths are handled by the SPA fallback.
+
+## Decklist formats
+
+The same rules apply to the CLI (`go run . deck.txt`) and to `POST /api/jobs`
+(`decklist` file or `decklistText`). Shared parser in `pkg/decklist_parser`.
+
+### Detection
+
+After stripping a UTF-8 BOM, the first line that is not blank decides: if it reads as
+a CSV record with at least 2 fields whose first field (trimmed) is an integer or the
+word `count` (case-insensitive), the whole input is the 4-column CSV with its existing
+rules (so `1,Island,lea` fails with the CSV field-count error for line 1). Otherwise the
+whole input is a name list (`1 Urza, Lord High Artificer` and `Alexi, Zephyr Mage` are
+name-list lines). A file name or extension plays no role. Mixing both formats in one
+input is not supported.
+
+### Name list
+
+One card per line. Per line (after trimming):
+
+| Line | Meaning |
+|---|---|
+| blank | ignored |
+| starts with `#` or `//` | comment, ignored |
+| a section header: `Deck`, `Main`, `Mainboard`, `Sideboard`, `Commander`, `Companion`, `Maybeboard` (case-insensitive, optional trailing `:`) | ignored; the cards of every section are included |
+| `[<count>[x\|X]] <name> [(<SET>) <collector>] [*F*\|*E*]` | a card row |
+
+- `<count>`: optional integer >= 1 at the start, optionally followed directly by `x`
+  or `X` (`4 Forest`, `4x Forest`, `4X Forest`), then whitespace. Without a count the
+  count is 1. `0 Forest` or a negative count is an error with the line number. A card
+  whose name starts with a number needs an explicit count (`1 7 Dwarves`).
+- `<name>`: the rest of the line, trimmed; not empty. Multi-face names with ` // `
+  follow the CSV rules (front = first face). Matching on Scryfall is
+  case-insensitive and tolerates missing diacritics (`sol ring`, `Lim-Dul the
+  Necromancer`).
+- `(<SET>) <collector>` at the end (Moxfield / MTG Arena export): pins that exact
+  printing; the row then behaves like a CSV row (set case-insensitive, collector
+  number kept as written). The set code is letters and digits only.
+- A trailing ` *F*` or ` *E*` (Moxfield foil / etched marker) is ignored.
+- Errors (400 `invalid_decklist` in the API, a failed start in the CLI) carry the
+  1-based line number of the input: bad count, empty name, empty face, or no card
+  rows at all.
+
+### Oldest printing (rows without a pinned printing)
+
+- One Scryfall search per distinct front name (case-insensitive), search-class rate
+  limit (2/s): `GET /cards/search` with
+  `q=!"<front name>" game:paper -is:oversized -border:gold -st:memorabilia`,
+  `unique=prints`, `order=released`, `dir=asc`; only the first page is needed.
+  Inner whitespace of the name is collapsed to single spaces. Scryfall does not
+  support backslash escapes inside `!"…"` (checked 2027-01-01: `!"Kongming,
+  \"Sleeping Dragon\""` gives 404); a name containing `"` is quoted with single quotes
+  instead (`!'Kongming, "Sleeping Dragon"'` finds ptk 9). A name containing both `"`
+  and `'` fails that card as not found.
+  So: paper printings only, no oversized cards, no gold-bordered reprints (World
+  Championship decks, Collectors' Edition) and no memorabilia sets; promos count.
+- The chosen printing is the one with the earliest `released_at`; ties are broken by
+  the lowest collector number (numeric order, then text), then by set code. All copies
+  of a row use that one printing (`4 Forest` -> 4 x Alpha Forest lea 294; Alpha's second
+  Forest art can be picked later in the card modal).
+- A Scryfall 404 (no result) fails that card with the message
+  `no paper printing of "<name>" found on Scryfall`; a Scryfall error (network, 429
+  after retries, 5xx) fails that card with its error. Other cards go on.
+- Results are cached on disk like printings searches (7 days, stale on failure).
+- After the lookup, the card's name is Scryfall's `name` (e.g. `Sol Ring`,
+  `Delver of Secrets // Insectile Aberration`), and it is rendered like a CSV row with
+  that set and collector number.
+- Examples (verified 2027-01-01): `sol ring` -> Sol Ring lea 269; `forest` -> Forest
+  lea 294; `fire` or `Fire // Ice` -> Fire // Ice apc 128.
+
+### Resolved CSV
+
+After the lookup a normal 4-column CSV is written with header
+`count,name,set,collector` and one row per card row of the list, in list order:
+looked-up rows with Scryfall's name and the found printing, pinned rows as written
+(they are checked by the normal lookup during rendering, like CSV rows). Rows whose
+name was not found are left out (the CLI logs a warning per left-out line). Later runs
+and card edits use it like any CSV.
+
+- API: `<project>/<project>.csv` (overwrites an older one). The name list as received
+  is saved as `<project>/<project>.txt` when the job starts. If the job is stopped
+  before the lookup finished, no CSV is written.
+- CLI: `<input dir>/<input stem>.csv`, written after the lookup and before rendering.
+  An existing file is overwritten with a warning. If that path is the input file
+  itself (a name list saved as `.csv`), nothing is written (warning).
+- The cards filter (`cardsFilter` / `--cards-filter`) matches the front name as
+  written in the list (trimmed, exact), because it is checked before the lookup. The
+  lookup still covers every row, so the resolved CSV holds the whole deck.
 
 ## Types
 
@@ -120,6 +209,8 @@ A known `/api/` route called with the wrong method returns 405 with code
   "total": 2,
   "summary": { "rendered": 1, "skipped": 0, "failed": 0, "notProcessed": 0, "pending": 1 },
   "interrupted": false,
+  "decklistFormat": "csv",
+  "resolving": false,
   "xml": { "written": false, "url": null, "error": null },
   "cards": [ CardResult, ... ]
 }
@@ -131,6 +222,10 @@ A known `/api/` route called with the wrong method returns 405 with code
 - `state`: `running` -> (`stopping` after a stop request) -> `done`. There is no
   separate failed state: per-card failures are in `cards`, an XML write error in
   `xml.error`.
+- `decklistFormat`: `csv` or `names` (name list, see "Decklist formats").
+- `resolving`: true while the printings of a name list are being looked up on
+  Scryfall (state `running` or `stopping`); rendering starts after that. Always false
+  for `csv` jobs and once the job is `done`.
 - `options.bottomText`: the effective text; `null` means the bottom line is omitted.
 - `options.cardback`: file name of the cardback in the project folder that is used for
   the XML order, or `null` for none (see `POST /api/jobs`).
@@ -185,7 +280,11 @@ A double-faced card (`transform` / `modal_dfc`), rendered:
 
 - `index`: position in `Job.cards`.
 - `name`: full name as in the decklist (`Front // Back` for multi-face rows; a
-  double-faced card may also be listed by its front name only).
+  double-faced card may also be listed by its front name only). For looked-up rows
+  of a name list: the name as written until the lookup, then Scryfall's `name`.
+- `set`, `collectorNumber`: strings, or `null` for a row of a name list whose printing
+  is not known yet (during the lookup) or was not found (then `status` is `failed`)
+  or never looked up (stopped during the lookup, `not_processed`).
 - `status`: `pending`, `rendered`, `skipped` (file existed, Skip existing), `failed`,
   `not_processed` (never started or aborted by a stop).
 - `error`: one-line error message for `failed` and for `not_processed` when there is
@@ -298,8 +397,8 @@ Starts a job. `Content-Type: multipart/form-data`.
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `project` | text | yes | Project name; sanitized server-side |
-| `decklist` | file | one of | CSV file (4-column format, see `decklist-formats`) |
-| `decklistText` | text | one of | CSV as text (same format) |
+| `decklist` | file | one of | 4-column CSV or name list (see "Decklist formats") |
+| `decklistText` | text | one of | The same as text |
 | `skipExisting` | text `true`/`false` | no, default `false` | `--skip-existing` |
 | `darkTextOnWhite` | text `true`/`false` | no, default `false` | `--dark-text-on-white`: black text on white and colorless non-artifact cards (not artifacts or lands) |
 | `modernTap` | text `true`/`false` | no, default `false` | `--modern-tap` |
@@ -319,10 +418,12 @@ Field details:
 - `job_running` is checked before the body is read, so it wins over 400 / 413.
 - While the server is shutting down, `POST /api/jobs` returns 500 `internal`.
 
-Order of work: validate everything (including parsing the CSV and applying the
+Order of work: validate everything (including parsing the decklist and applying the
 filter) before anything is written to disk. Then create `<projects-dir>/<project>/`,
-`artworks/` and `cards/`, write `<project>.csv` (the decklist bytes as received), handle
-the cardback, start the job and return.
+`artworks/` and `cards/`, write `<project>.csv` (a CSV decklist, bytes as received)
+or `<project>.txt` (a name list, bytes as received; `<project>.csv` follows after the
+lookup, see "Resolved CSV"), handle the cardback, start the job and return. The
+Scryfall lookup of a name list runs inside the job, never in this request.
 
 Cardback: an uploaded file is saved as `cardback.png` or `cardback.jpg` (by sniffed
 type) in the project folder, and the other of the two is removed if present. Without
@@ -345,10 +446,15 @@ Server-Sent Events (`Content-Type: text/event-stream`, `Cache-Control: no-cache`
 | Event | `data` | When |
 |---|---|---|
 | `snapshot` | `Job` | First event on every connection (reconnects resync from it) |
+| `resolved` | `Job` | Name-list jobs only, once, when the lookup of the printings finished (`resolving` false, looked-up cards have `set` / `collectorNumber` and Scryfall's name, not-found cards are `failed`). Not sent when the job was stopped during the lookup |
 | `card` | `{ "card": CardResult, "summary": Summary, "state": "running" }` | Each time a card gets its final status; `state` is the job state at that moment |
 | `done` | `Job` | Once, when the job is finished (after the XML step). The server closes the stream after it |
 
 - `data` is single-line JSON. Events carry no `id:` field; `Last-Event-ID` is ignored.
+- Cards that fail in the lookup get no `card` event; the `resolved` `Job` carries them.
+- A stop (or server shutdown) during the lookup ends it: every card that has no final
+  status yet becomes `not_processed`, nothing is rendered, no CSV and no XML are
+  written, then `done` follows.
 - Connecting to a finished job yields `snapshot` then `done` immediately, then the
   stream closes.
 - A comment line `: ping` is sent every 15 s while the job runs.
@@ -461,8 +567,8 @@ Choosing the current printing re-renders it (no error). Then, in this order:
 
 | Route | Page |
 |---|---|
-| `/` | Form (new run). On 202, navigate to `/jobs/{id}`. On `job_running`, show the message with a link to `/jobs/{jobId}` |
-| `/jobs/:id` | Always: the live card grid with one tile per `Job.cards` entry in decklist order (see "Live grid" above); tiles with an `imageUrl` open the card modal on click (see "Card modal" below); tiles with a `backThumbnailUrl` have a flip button (see "Double-faced cards" above). While `running`/`stopping`: progress bar (`total - pending` of `total`) and Stop button above the grid. When `done`: summary counts, Download XML button (if `xml.url`), XML error if any, link back to `/` for a new run, above the grid |
+| `/` | Form (new run). On 202, navigate to `/jobs/{id}`. On `job_running`, show the message with a link to `/jobs/{jobId}`. The decklist field is labeled "Decklist" (not "Decklist (CSV)"), with a hint that it takes a CSV (`count,name,set,collector`) or one card per line (`4 Forest`, `Sol Ring`, `1 Sol Ring (C21) 263`; cards without set and number get their oldest printing). The upload accepts `.csv` and `.txt` |
+| `/jobs/:id` | Always: the live card grid with one tile per `Job.cards` entry in decklist order (see "Live grid" above); tiles with an `imageUrl` open the card modal on click (see "Card modal" below); tiles with a `backThumbnailUrl` have a flip button (see "Double-faced cards" above). While `running`/`stopping`: progress bar (`total - pending` of `total`) and Stop button above the grid; while `resolving` additionally the text "Looking up printings on Scryfall…", and the progress bar is indeterminate. Pending tiles whose `set` is `null` show only the name (no set and number). When `done`: summary counts, Download XML button (if `xml.url`), XML error if any, link back to `/` for a new run, above the grid |
 
 ### Card modal (job page)
 

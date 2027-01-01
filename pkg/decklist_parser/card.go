@@ -14,6 +14,8 @@ type Card struct {
 	NameBack        string
 	Set             string
 	CollectorNumber string
+	// Line is the 1-based input line of a name-list row; 0 for CSV rows.
+	Line int
 }
 
 func (c *Card) String() string {
@@ -21,6 +23,9 @@ func (c *Card) String() string {
 }
 
 func (c *Card) GetFullName() string {
+	if c.Set == "" && c.CollectorNumber == "" {
+		return c.Name // name-list row without a printing yet
+	}
 	return fmt.Sprintf("%s (%s #%s)", c.Name, strings.ToUpper(c.Set), c.CollectorNumber)
 }
 

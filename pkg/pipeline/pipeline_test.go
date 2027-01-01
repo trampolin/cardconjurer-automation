@@ -113,6 +113,10 @@ func (f *fakeSource) Lookup(ctx context.Context, ids []scryfall.Identifier) (scr
 
 func (f *fakeSource) Printings(context.Context, string) ([]scryfall.Card, error) { return nil, nil }
 
+func (f *fakeSource) OldestPrinting(context.Context, string) (scryfall.Card, error) {
+	return scryfall.Card{}, scryfall.ErrNotFound
+}
+
 func (f *fakeSource) ArtCrop(ctx context.Context, card scryfall.Card) (image.Image, string, error) {
 	f.artCalls.Add(1)
 	f.mu.Lock()

@@ -176,6 +176,13 @@ describe('CardDialog', () => {
     expect(el.querySelector('.faces.dfc')).not.toBeNull();
   });
 
+  it('omits set and number in the title when they are null', () => {
+    open(doneJob([rendered(0, { set: null, collectorNumber: null })]), 0);
+    answer(0);
+    expect(q('title')?.textContent).not.toContain('null');
+    expect(el.querySelector('.set')).toBeNull();
+  });
+
   it('lists versions, highlights the current one and switches on click', () => {
     open(doneJob([rendered(0)]), 0);
     answer(0, undefined, [printing({ current: true }), printing({ set: 'lea', collectorNumber: '9', releasedAt: '1993-08-05', artist: 'X' })]);

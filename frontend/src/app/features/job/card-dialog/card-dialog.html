@@ -2,7 +2,10 @@
 @if (c) {
   <div class="head">
     <h2 mat-dialog-title data-testid="title">
-      {{ c.name }} <span class="set">{{ c.set.toUpperCase() }} #{{ c.collectorNumber }}</span>
+      {{ c.name }}
+      @if (c.set) {
+        <span class="set">{{ c.set.toUpperCase() }} #{{ c.collectorNumber }}</span>
+      }
     </h2>
     <div class="nav">
       <button mat-icon-button type="button" data-testid="prev" aria-label="Previous card"

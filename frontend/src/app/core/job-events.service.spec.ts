@@ -38,6 +38,15 @@ describe('JobEventsService', () => {
     expect(completed).toBeTrue();
   });
 
+  it('parses the resolved event with the full job and keeps the stream open', () => {
+    const got: JobEvent[] = [];
+    service.watch('j1').subscribe((e) => got.push(e));
+    const job = makeJob({ decklistFormat: 'names', resolving: false });
+    sources[0].emit('resolved', job);
+    expect(got).toEqual([{ type: 'resolved', job }]);
+    expect(sources[0].closed).toBeFalse();
+  });
+
   it('emits a terminal closed event and completes when the browser gives up', () => {
     const got: JobEvent[] = [];
     let completed = false;

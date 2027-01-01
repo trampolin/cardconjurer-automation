@@ -41,6 +41,8 @@ export function makeJob(over: Partial<Job> = {}): Job {
     id: 'j1',
     project: 'my_deck',
     state: 'running',
+    decklistFormat: 'csv',
+    resolving: false,
     createdAt: '2026-12-31T10:00:00Z',
     finishedAt: null,
     options: {

@@ -112,6 +112,9 @@ type Source interface {
 	// Printings lists the paper printings of the card with this oracle id, one per
 	// distinct artwork, newest first (see Client.Printings).
 	Printings(ctx context.Context, oracleID string) ([]Card, error)
+	// OldestPrinting returns the oldest paper printing of the card with this
+	// front name (see Client.OldestPrinting); *NoPrintingError when unknown.
+	OldestPrinting(ctx context.Context, name string) (Card, error)
 }
 
 var _ Source = (*Client)(nil)

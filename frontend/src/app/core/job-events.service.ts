@@ -11,6 +11,7 @@ export const EVENT_SOURCE_FACTORY = new InjectionToken<EventSourceFactory>('EVEN
 
 export type JobEvent =
   | { type: 'snapshot'; job: Job }
+  | { type: 'resolved'; job: Job }
   | { type: 'card'; event: CardEvent }
   | { type: 'done'; job: Job }
   | { type: 'error' }
@@ -34,6 +35,9 @@ export class JobEventsService {
       const parse = (e: Event): unknown => JSON.parse((e as MessageEvent<string>).data);
       es.addEventListener('snapshot', (e) =>
         subscriber.next({ type: 'snapshot', job: parse(e) as Job }),
+      );
+      es.addEventListener('resolved', (e) =>
+        subscriber.next({ type: 'resolved', job: parse(e) as Job }),
       );
       es.addEventListener('card', (e) =>
         subscriber.next({ type: 'card', event: parse(e) as CardEvent }),

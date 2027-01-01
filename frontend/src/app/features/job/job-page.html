@@ -20,7 +20,12 @@
         {{ finished() }} of {{ j.total }} cards
         @if (j.state === 'stopping') { (stopping…) }
       </p>
-      <mat-progress-bar mode="determinate" [value]="percent()" data-testid="progress" />
+      @if (j.resolving) {
+        <p data-testid="resolving-text">Looking up printings on Scryfall…</p>
+        <mat-progress-bar mode="indeterminate" data-testid="progress" />
+      } @else {
+        <mat-progress-bar mode="determinate" [value]="percent()" data-testid="progress" />
+      }
       @if (connectionLost()) {
         <p class="hint">Connection lost, trying to reconnect…</p>
       }
@@ -72,7 +77,9 @@
               <div class="tile placeholder">
                 <div class="ph-body">
                   <span class="ph-name" aria-hidden="true">{{ c.name }}</span>
-                  <span class="ph-set">{{ c.set }} {{ c.collectorNumber }}</span>
+                  @if (c.set) {
+                    <span class="ph-set">{{ c.set }} {{ c.collectorNumber }}</span>
+                  }
                 </div>
                 <span class="badge ok" data-testid="badge" role="img"
                       [attr.aria-label]="c.status === 'skipped' ? 'Skipped (already rendered)' : 'Rendered'">
@@ -84,7 +91,9 @@
             <div class="tile placeholder" [class.dim]="c.status === 'not_processed'">
               <div class="ph-body">
                 <span class="ph-name" aria-hidden="true">{{ c.name }}</span>
-                <span class="ph-set">{{ c.set }} {{ c.collectorNumber }}</span>
+                @if (c.set) {
+                  <span class="ph-set">{{ c.set }} {{ c.collectorNumber }}</span>
+                }
                 @if (c.status === 'pending') {
                   <span class="spinner" data-testid="spinner" aria-hidden="true"></span>
                   <span class="visually-hidden" data-testid="pending-text">Pending</span>

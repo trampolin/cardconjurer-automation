@@ -1,6 +1,6 @@
 ---
 name: scryfall-api
-description: Scryfall REST API for Magic card data - required headers, hard rate limits, exact printings by set and collector number, batch lookup via /cards/collection, printings with distinct art via /cards/search, card fields needed to render a card (oracle text, flavor, colors, color identity, artist, border color, keywords), art_crop images incl. split halves and the creature-saga trim, layouts the renderer supports (normal, saga, split, transform, modal_dfc) and card_faces, the versioned on-disk cache and fixtures. Use when resolving or validating decklist printings, building or changing pkg/scryfall, mapping Scryfall data to render.Card, fetching artwork, listing printings for the web UI, or adding any code that calls api.scryfall.com.
+description: Scryfall REST API for Magic card data - required headers, hard rate limits, exact printings by set and collector number, batch lookup via /cards/collection, printings with distinct art via /cards/search, the oldest paper printing of a card name (name-list decklists), card fields needed to render a card (oracle text, flavor, colors, color identity, artist, border color, keywords), art_crop images incl. split halves and the creature-saga trim, layouts the renderer supports (normal, saga, split, transform, modal_dfc) and card_faces, the versioned on-disk cache and fixtures. Use when resolving or validating decklist printings, building or changing pkg/scryfall or pkg/resolver, mapping Scryfall data to render.Card, fetching artwork, listing printings for the web UI, or adding any code that calls api.scryfall.com.
 ---
 
 # Scryfall API
@@ -39,6 +39,7 @@ the docs if behavior seems different.
 | Exact printing | `GET /cards/{set}/{collector_number}` (set code lowercase; collector numbers may contain letters, `-`, `★`, e.g. `124p`, `SNC-51` for `plst`; URL-escape the path segment) |
 | Batch of printings | `POST /cards/collection` with `{"identifiers":[{"set":"7ed","collector_number":"253"}, ...]}`; max 75 identifiers per request; response has `data` (found cards) and `not_found` (unmatched identifiers) |
 | Printings of a card with distinct art | `GET /cards/search?q=oracleid:<oracle_id> game:paper&unique=art&order=released&dir=desc` (search class, 2/s); paginated (175 per page), follow `next_page` (`Client.Printings` follows at most `MaxSearchPages` = 10 pages and only `next_page` URLs on the API host); a 404 means no results |
+| Oldest paper printing of a name | `GET /cards/search?q=!"<name>" game:paper -is:oversized -border:gold -st:memorabilia&unique=prints&order=released&dir=asc` (search class, 2/s), first page only (`Client.OldestPrinting`, query from `OldestPrintingQuery`, pick by `PickOldest`: earliest `released_at`, then lowest collector number with the numeric prefix compared numerically, then set code). The name's inner whitespace is collapsed. Scryfall does **not** accept backslash escapes inside `!"…"` (checked 2027-01-01: `!"Kongming, \"Sleeping Dragon\""` gives 404); a name containing `"` is quoted with single quotes (`!'Kongming, "Sleeping Dragon"'` finds ptk 9); a name with both `"` and `'` is not searched (not found). A 404 gives `*NoPrintingError` (matches `ErrNotFound`) |
 | By name | `GET /cards/named?exact=<name>` or `?fuzzy=<name>`, optional `&set=<code>` |
 | Errors | non-2xx returns an error object: `{"object":"error","status":404,"code":"not_found","details":"..."}` |
 
@@ -48,6 +49,11 @@ Identifier forms for `/cards/collection`: `{"id"}`, `{"mtgo_id"}`, `{"multiverse
 `data` is not guaranteed to be in request order: match results back by
 `set` + `collector_number` (case-insensitive). Scryfall matches collector numbers
 case-sensitively; `Lookup` sends the original casing and retries uppercased on a miss.
+The `{"name"}` form does not match full split names (`Fire // Ice` is not_found, `fire`
+matches; checked 2027-01-01), which is why the oldest-printing lookup uses the exact-name
+search (`!"fire"` finds Fire // Ice; lowercase and missing diacritics match, e.g.
+`lim-dul the necromancer`). Verified picks: `sol ring` -> lea 269, `forest` -> lea 294
+(lea 295 has the same date), `fire` -> apc 128.
 
 ## Card fields for rendering (`render.Card`)
 
@@ -139,7 +145,7 @@ Saga example (dom 21, verified 2027-01-01): History of Benalia, `{1}{W}{W}`,
   Dungeons, attractions and sticker sheets have layout `normal` and currently render
   as normal cards (backlog #65).
 
-## Cache (`pkg/scryfall/lookup.go`, `search.go`, `client.go`)
+## Cache (`pkg/scryfall/lookup.go`, `search.go`, `oldest.go`, `client.go`)
 
 - Card JSON: one file per printing under the cache dir
   (`os.UserCacheDir()/cardconjurer-automation/scryfall` by default), fresh for 7 days
@@ -159,6 +165,11 @@ Saga example (dom 21, verified 2027-01-01): History of Benalia, `{1}{W}{W}`,
   (`{"cc_cache_version": 3, "cards": [...]}`), same version and 7-day TTL as card
   JSON, served stale when a refetch fails (not after a cancellation); other versions
   and corrupt files are misses.
+- Oldest-printing searches: one file per normalized name (`NormalizeName`: lowercase,
+  trimmed, inner whitespace collapsed) under
+  `<cache>/oldest/<safe name, max 80 bytes>-<sha256 prefix>.json`
+  (`{"cc_cache_version": 3, "name": "<normalized>", "card": {...}}`), same version,
+  TTL and stale rules as the printings search; an entry whose `name` differs is a miss.
 - Writes are atomic and run under per-key locks.
 
 ## How it fits this project
@@ -167,11 +178,15 @@ Saga example (dom 21, verified 2027-01-01): History of Benalia, `{1}{W}{W}`,
   via `/cards/collection` in batches of 75 (at most 2 requests per second), caches the
   JSON on disk, maps it to `render.Card`, and fetches `art_crop` when no custom
   artwork exists. `not_found` rows are reported with their CSV line.
+- Name-list decklists (`docs/api.md`, "Decklist formats"): rows without set and number
+  are resolved first by `pkg/resolver.Resolve` with `Client.OldestPrinting`, one search
+  per distinct front name, sequentially (about 50 s for a new 100-card deck, cached
+  afterwards); then they go through the batch lookup like CSV rows.
 - The web UI's card modal lists a card's paper printings with distinct art
   (`Client.Printings(ctx, oracleID)`, part of the `Source` interface) and can switch
   a card to one of them (`docs/api.md`, "Card edits").
 - Keep the client behind an interface so unit tests use a fake (fakes implement
-  `Lookup`, `ArtCrop` and `Printings`); record the JSON for
+  `Lookup`, `ArtCrop`, `Printings` and `OldestPrinting`); record the JSON for
   the renderer fixtures (Llanowar Elves, Serra Angel, Wrath of God, Prodigal Sorcerer,
   Lightning Helix, Adarkar Wastes, Forest, Island, Wastes) in `testdata/`. Saga and
   DFC fixtures are Go literals in the tests; real creature-saga `art_crop`s live in

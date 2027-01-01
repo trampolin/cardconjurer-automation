@@ -98,6 +98,7 @@ export class JobPage {
   private onEvent(e: JobEvent): void {
     switch (e.type) {
       case 'snapshot':
+      case 'resolved':
       case 'done':
         this.connectionLost.set(false);
         this.job.set(e.job);

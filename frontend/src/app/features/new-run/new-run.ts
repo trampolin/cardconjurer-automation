@@ -55,7 +55,7 @@ export class NewRun {
     const hasText = this.text().trim().length > 0;
     const hasFile = this.decklistFile() !== null;
     if (hasText && hasFile) return 'Use either the text or the uploaded file, not both.';
-    if (!hasText && !hasFile) return 'Paste a decklist or upload a CSV file.';
+    if (!hasText && !hasFile) return 'Paste a decklist or upload a file.';
     return null;
   });
 

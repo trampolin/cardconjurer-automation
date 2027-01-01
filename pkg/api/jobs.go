@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"cardconjurer-automation/pkg/common"
+	"cardconjurer-automation/pkg/decklist_parser"
 	"cardconjurer-automation/pkg/pipeline"
 	"cardconjurer-automation/pkg/report"
 	"cardconjurer-automation/pkg/runner"
@@ -53,8 +54,8 @@ type xmlJSON struct {
 type cardJSON struct {
 	Index            int     `json:"index"`
 	Name             string  `json:"name"`
-	Set              string  `json:"set"`
-	CollectorNumber  string  `json:"collectorNumber"`
+	Set              *string `json:"set"`
+	CollectorNumber  *string `json:"collectorNumber"`
 	Count            int     `json:"count"`
 	Status           string  `json:"status"`
 	Error            *string `json:"error"`
@@ -65,18 +66,28 @@ type cardJSON struct {
 	BackThumbnailURL *string `json:"backThumbnailUrl"`
 }
 
+// strOrNil is the JSON form of an optional string: null when empty.
+func strOrNil(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
 type jobJSON struct {
-	ID          string      `json:"id"`
-	Project     string      `json:"project"`
-	State       string      `json:"state"`
-	CreatedAt   string      `json:"createdAt"`
-	FinishedAt  *string     `json:"finishedAt"`
-	Options     optionsJSON `json:"options"`
-	Total       int         `json:"total"`
-	Summary     summaryJSON `json:"summary"`
-	Interrupted bool        `json:"interrupted"`
-	XML         xmlJSON     `json:"xml"`
-	Cards       []cardJSON  `json:"cards"`
+	ID             string      `json:"id"`
+	Project        string      `json:"project"`
+	State          string      `json:"state"`
+	CreatedAt      string      `json:"createdAt"`
+	FinishedAt     *string     `json:"finishedAt"`
+	Options        optionsJSON `json:"options"`
+	Total          int         `json:"total"`
+	Summary        summaryJSON `json:"summary"`
+	Interrupted    bool        `json:"interrupted"`
+	DecklistFormat string      `json:"decklistFormat"`
+	Resolving      bool        `json:"resolving"`
+	XML            xmlJSON     `json:"xml"`
+	Cards          []cardJSON  `json:"cards"`
 }
 
 type cardEventJSON struct {
@@ -152,6 +163,10 @@ type job struct {
 	mu          sync.Mutex
 	editSeq     int // last ?v= handed out
 	state       string
+	format      string // decklist_parser.Format: "csv" or "names"
+	resolving   bool   // name list: the printings are being looked up
+	lookupStop  chan struct{}
+	stopOnce    sync.Once
 	finishedAt  *time.Time
 	cards       []cardEntry
 	index       map[common.CardInfo]int
@@ -166,11 +181,12 @@ func newJob(id, project string, created time.Time, now func() time.Time, opts op
 	j := &job{
 		id: id, project: project, createdAt: created, now: now, opts: opts,
 		dir: dir, cardsDir: cardsDir, total: len(cards),
-		done:  make(chan struct{}),
-		state: stateRunning,
-		cards: make([]cardEntry, len(cards)),
-		index: make(map[common.CardInfo]int, len(cards)),
-		subs:  make(map[*subscriber]struct{}),
+		done:   make(chan struct{}),
+		state:  stateRunning,
+		format: string(decklist_parser.FormatCSV),
+		cards:  make([]cardEntry, len(cards)),
+		index:  make(map[common.CardInfo]int, len(cards)),
+		subs:   make(map[*subscriber]struct{}),
 	}
 	for i, c := range cards {
 		j.cards[i] = cardEntry{info: c, status: statusPending}
@@ -206,8 +222,8 @@ func (j *job) cardLocked(i int) cardJSON {
 		name += " // " + b
 	}
 	c := cardJSON{
-		Index: i, Name: name, Set: e.info.GetSet(),
-		CollectorNumber: e.info.GetCollectorNumber(), Count: e.info.GetCount(), Status: e.status,
+		Index: i, Name: name, Set: strOrNil(e.info.GetSet()),
+		CollectorNumber: strOrNil(e.info.GetCollectorNumber()), Count: e.info.GetCount(), Status: e.status,
 	}
 	if e.err != "" {
 		msg := e.err
@@ -257,6 +273,7 @@ func (j *job) viewLocked() jobJSON {
 	v := jobJSON{
 		ID: j.id, Project: j.project, State: j.state, CreatedAt: formatTime(j.createdAt),
 		Options: j.opts, Total: j.total, Summary: j.summaryLocked(), Interrupted: j.interrupted,
+		DecklistFormat: j.format, Resolving: j.resolving,
 		Cards: make([]cardJSON, len(j.cards)),
 	}
 	if j.finishedAt != nil {
@@ -339,6 +356,7 @@ func (j *job) finish(out runner.Outcome, hardStopped bool) {
 	j.mu.Lock()
 	now := j.now()
 	j.state = stateDone
+	j.resolving = false
 	j.finishedAt = &now
 	if hardStopped {
 		j.interrupted = true
@@ -365,8 +383,63 @@ func (j *job) requestStop() (jobJSON, bool) {
 	}
 	j.state = stateStopping
 	j.interrupted = true
-	j.rn.Stop()
+	if j.rn != nil {
+		j.rn.Stop()
+	}
+	if j.lookupStop != nil {
+		j.stopOnce.Do(func() { close(j.lookupStop) })
+	}
 	return j.viewLocked(), true
+}
+
+// abortLookup ends a name-list job whose lookup did not finish (stop, shutdown
+// or an error): every card without a final status becomes not_processed with
+// the reason, then the job is finished without an XML order.
+func (j *job) abortLookup(reason string, interrupted bool) {
+	j.mu.Lock()
+	for i := range j.cards {
+		e := &j.cards[i]
+		if report.Status(e.status) == report.StatusRendered || report.Status(e.status) == report.StatusSkipped ||
+			report.Status(e.status) == report.StatusFailed || report.Status(e.status) == report.StatusNotProcessed {
+			continue
+		}
+		e.status = string(report.StatusNotProcessed)
+		e.err = reason
+	}
+	j.mu.Unlock()
+	j.finish(runner.Outcome{}, interrupted)
+}
+
+// applyResolution stores the outcome of the lookup: looked-up cards get their
+// printing and Scryfall's name, cards that were not found fail. resolved and
+// errs are parallel to the job's cards. Then the job stops resolving and the
+// subscribers get the resolved event. rn is the runner for the cards that can
+// be rendered; it is stopped at once if a stop arrived in the meantime.
+func (j *job) applyResolution(resolved []common.CardInfo, errs []error, rows []int, rn *runner.Runner) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.index = make(map[common.CardInfo]int, len(resolved))
+	for i := range j.cards {
+		e := &j.cards[i]
+		if resolved[i] == nil {
+			e.status = string(report.StatusFailed)
+			e.err = oneLine(errs[i])
+		} else {
+			e.info = resolved[i]
+		}
+		if _, dup := j.index[e.info]; !dup {
+			j.index[e.info] = i
+		}
+	}
+	j.csvRows = rows
+	j.rn = rn
+	j.resolving = false
+	if j.state == stateStopping {
+		rn.Stop()
+	}
+	if data, err := json.Marshal(j.viewLocked()); err == nil {
+		j.publishLocked(event{payload: sseEvent("resolved", data)})
+	}
 }
 
 // subscribe returns the snapshot event and, for a running job, a subscriber

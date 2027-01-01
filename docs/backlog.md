@@ -74,6 +74,8 @@ Added 2026-12-31 (reviewed, one fix round, live-checked with 3 cards).
 | 72 | L | When the CSV back name differs from Scryfall's, an earlier back PNG under the CSV name stays orphaned in `cards/`. | `pkg/pipeline/pipeline.go` |
 | 73 | L | Day/night marker detection uses the `Werewolf` subtype or `Daybound`/`Nightbound` only. Older sun/moon transform cards that are neither (e.g. Arlinn Kord // Arlinn, Embraced by the Moon, soi) get the INR triangle, although the printed card has a sun and moon. Consistent with the user's decision; revisit if wanted (Scryfall `frame_effects: sunmoondfc` would be a possible signal). | `pkg/scryfall/card.go` (`isDayNight`) |
 | 74 | L | MDFC ▶/◀ markers are small and the dark outline takes up a fair part of the fill at print size. Possible later tweak (thinner outline or slightly larger). | `pkg/render/dfcmarker.go` |
+| 84 | L | Name lists: `writeFileAtomic` exists twice (`main.go` and `pkg/api`); could move to a small shared internal package. A name containing both `"` and `'` cannot be searched and reports the generic "no paper printing" message (no such card exists today). Archidekt `[Category]` suffixes and Moxfield `#tags` are not stripped and fail the lookup. | `main.go`, `pkg/api`, `pkg/scryfall/oldest.go`, `pkg/decklist_parser/names.go` |
+| 85 | L | Name lists under a cards filter still look up every row (so the resolved CSV holds the whole deck); on a new large deck this costs one search per distinct name (2/s) even for a one-card filter. | `pkg/resolver`, `main.go`, `pkg/api/create.go` |
 
 ## Naming and MPC order (Go)
 
@@ -110,6 +112,10 @@ upload/clear. Contract and user decisions in `docs/api.md` ("Card edits", "Card 
 
 - `frontend/dist` is a stale starter build until `npm run build` is run.
 - Open decision: URL import from Moxfield/Archidekt (unofficial APIs) vs CSV upload only.
+- Name-list decklists (2027-01-01): CLI and web UI accept a plain list of card names;
+  rows without set and number get the oldest paper printing (`docs/api.md`, "Decklist
+  formats"; decisions in `docs/design-renderer.md`). Not yet live-checked against
+  Scryfall with a real list.
 
 ## Housekeeping
 

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -10,9 +12,160 @@ import (
 
 	"go.uber.org/zap"
 
+	"cardconjurer-automation/pkg/common"
+	"cardconjurer-automation/pkg/decklist_parser"
 	"cardconjurer-automation/pkg/render"
+	"cardconjurer-automation/pkg/report"
+	"cardconjurer-automation/pkg/resolver"
+	"cardconjurer-automation/pkg/runner"
 	"cardconjurer-automation/pkg/scryfall"
 )
+
+// mapFinder resolves names from a map (lowercase name -> card).
+type mapFinder map[string]scryfall.Card
+
+func (m mapFinder) OldestPrinting(_ context.Context, name string) (scryfall.Card, error) {
+	if c, ok := m[resolver.NameKey(name)]; ok {
+		return c, nil
+	}
+	return scryfall.Card{}, &scryfall.NoPrintingError{Name: name}
+}
+
+func TestResolveNameList(t *testing.T) {
+	finder := mapFinder{
+		"sol ring":     {Name: "Sol Ring", Set: "lea", CollectorNumber: "269"},
+		"wild mongrel": {Name: "Wild Mongrel", Set: "ody", CollectorNumber: "251"},
+		"forest":       {Name: "Forest", Set: "lea", CollectorNumber: "294"},
+	}
+	dir := t.TempDir()
+	deck := filepath.Join(dir, "deck.txt")
+	if err := os.WriteFile(deck, []byte("sol ring\nNo Such Card\nwild mongrel\n4 forest\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	all, format, err := mustParse(t, deck)
+	if err != nil || format != decklist_parser.FormatNames {
+		t.Fatalf("parse: %v %q", err, format)
+	}
+	filtered := runner.FilterCards(all, "")
+
+	cards, failed, err := resolveNameList(t.Context(), finder, zap.NewNop().Sugar(), deck, all, filtered, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cards) != 3 || cards[0].GetSet() != "lea" || cards[1].GetNameFront() != "Wild Mongrel" || cards[2].GetCount() != 4 {
+		t.Fatalf("cards = %v", cards)
+	}
+	if len(failed) != 1 || failed[0].Status != report.StatusFailed || failed[0].Card.GetNameFront() != "No Such Card" || failed[0].Err == nil {
+		t.Fatalf("failed = %+v", failed)
+	}
+	csvData, err := os.ReadFile(filepath.Join(dir, "deck.csv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "count,name,set,collector\n1,Sol Ring,lea,269\n1,Wild Mongrel,ody,251\n4,Forest,lea,294\n"
+	if string(csvData) != want {
+		t.Fatalf("csv =\n%s\nwant\n%s", csvData, want)
+	}
+	if back, err := os.ReadFile(deck); err != nil || string(back) == "" {
+		t.Fatalf("input file must stay: %v", err)
+	}
+}
+
+func TestResolveNameListFilter(t *testing.T) {
+	finder := mapFinder{
+		"sol ring": {Name: "Sol Ring", Set: "lea", CollectorNumber: "269"},
+		"forest":   {Name: "Forest", Set: "lea", CollectorNumber: "294"},
+	}
+	dir := t.TempDir()
+	deck := filepath.Join(dir, "deck.txt")
+	if err := os.WriteFile(deck, []byte("sol ring\nforest\nNope\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	all, _, err := mustParse(t, deck)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The filter matches the name as written; the CSV still holds the whole deck,
+	// and a not-found row outside the filter is not a failed result.
+	cards, failed, err := resolveNameList(t.Context(), finder, zap.NewNop().Sugar(), deck, all, runner.FilterCards(all, "forest"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cards) != 1 || cards[0].GetNameFront() != "Forest" || len(failed) != 0 {
+		t.Fatalf("cards %v failed %v", cards, failed)
+	}
+	csvData, _ := os.ReadFile(filepath.Join(dir, "deck.csv"))
+	if want := "count,name,set,collector\n1,Sol Ring,lea,269\n1,Forest,lea,294\n"; string(csvData) != want {
+		t.Fatalf("csv = %q", csvData)
+	}
+}
+
+func TestResolveNameListNeverOverwritesInput(t *testing.T) {
+	finder := mapFinder{"sol ring": {Name: "Sol Ring", Set: "lea", CollectorNumber: "269"}}
+	dir := t.TempDir()
+	deck := filepath.Join(dir, "deck.csv") // a name list saved as .csv
+	const content = "sol ring\n"
+	if err := os.WriteFile(deck, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	all, format, err := mustParse(t, deck)
+	if err != nil || format != decklist_parser.FormatNames {
+		t.Fatalf("parse: %v %q", err, format)
+	}
+	cards, _, err := resolveNameList(t.Context(), finder, zap.NewNop().Sugar(), deck, all, all, nil)
+	if err != nil || len(cards) != 1 {
+		t.Fatalf("cards %v err %v", cards, err)
+	}
+	if got, _ := os.ReadFile(deck); string(got) != content {
+		t.Fatalf("input overwritten: %q", got)
+	}
+}
+
+func TestResolveNameListOverwritesOldCSV(t *testing.T) {
+	finder := mapFinder{"sol ring": {Name: "Sol Ring", Set: "lea", CollectorNumber: "269"}}
+	dir := t.TempDir()
+	deck := filepath.Join(dir, "deck.txt")
+	if err := os.WriteFile(deck, []byte("sol ring\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "deck.csv"), []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	all, _, _ := mustParse(t, deck)
+	if _, _, err := resolveNameList(t.Context(), finder, zap.NewNop().Sugar(), deck, all, all, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "deck.csv")); string(got) != "count,name,set,collector\n1,Sol Ring,lea,269\n" {
+		t.Fatalf("csv = %q", got)
+	}
+}
+
+func TestResolveNameListStopped(t *testing.T) {
+	dir := t.TempDir()
+	deck := filepath.Join(dir, "deck.txt")
+	if err := os.WriteFile(deck, []byte("sol ring\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	all, _, _ := mustParse(t, deck)
+	stop := make(chan struct{})
+	close(stop)
+	_, _, err := resolveNameList(t.Context(), mapFinder{}, zap.NewNop().Sugar(), deck, all, all, stop)
+	if !errors.Is(err, resolver.ErrStopped) {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "deck.csv")); err == nil {
+		t.Fatal("no CSV must be written after a stop")
+	}
+}
+
+func mustParse(t *testing.T, path string) ([]common.CardInfo, decklist_parser.Format, error) {
+	t.Helper()
+	dp, err := decklist_parser.New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dp.ParseWithFormat()
+}
 
 func TestParseServeFlags(t *testing.T) {
 	tests := []struct {
