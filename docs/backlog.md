@@ -55,7 +55,7 @@ Added 2026-12-31 (reviewed, two fix rounds), wired into the CLI via `pkg/pipelin
 | # | Sev | Issue | Where |
 |---|---|---|---|
 | 49 | L | Test files are named after review rounds (`fix_test.go`, `probe_test.go`, `probe3_test.go`, `round2_test.go`, `edge_test.go`). Rename by topic (e.g. `ratelimit_test.go`, `keylocks_test.go`, `lookup_test.go`, `artcrop_test.go`) when the package is next touched. | `pkg/scryfall/*_test.go` |
-| 83 | L | Cache version 3 (2027-01-01, card modal) makes all version-2 card entries plain misses, not stale fallbacks: the first run after the upgrade needs Scryfall for every card, an offline run then fails its lookups. Accepted; could serve v2 entries as stale like unversioned ones. | `pkg/scryfall/lookup.go` (`readCard`) |
+| 83 | L | Cache version 3 (2027-01-01, card modal) made all version-2 card entries plain misses, not stale fallbacks. Since version 4 (2027-01-01, `promo_types` for stamped printings) version-3 entries of the card, oldest and search caches are served as stale when the refetch fails, so the 3 -> 4 bump keeps offline runs working; version-2 entries are still plain misses. Each future bump needs the same previous-version fallback. | `pkg/scryfall/lookup.go` (`readCard`), `oldest.go`, `search.go` |
 
 ## Pipeline (`pkg/pipeline`, `main.go`)
 
@@ -127,6 +127,14 @@ server and browser.
   rows without set and number get the oldest paper printing (`docs/api.md`, "Decklist
   formats"; decisions in `docs/design-renderer.md`). Not yet live-checked against
   Scryfall with a real list.
+- Stamped printings (2027-01-01): date-stamped and promo-pack-stamped printings are
+  replaced by the oldest unstamped printing with the same art everywhere (`docs/api.md`,
+  "Stamped printings"). Unit-tested with fixtures only; not yet live-checked. Known
+  limits: an older PNG of the stamped printing stays orphaned in `cards/` (like #72);
+  the CLI re-does the (cached) check on every run of a CSV input because it never
+  rewrites the input; the card modal's versions grid still shows Scryfall's
+  representative per art (unstamped in every case checked), the swap happens on
+  choosing it.
 
 ## Housekeeping
 

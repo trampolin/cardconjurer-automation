@@ -117,6 +117,10 @@ func (f *fakeSource) OldestPrinting(context.Context, string) (scryfall.Card, err
 	return scryfall.Card{}, scryfall.ErrNotFound
 }
 
+func (f *fakeSource) UnstampedPrinting(_ context.Context, c scryfall.Card) (scryfall.Card, bool, error) {
+	return c, false, nil
+}
+
 func (f *fakeSource) ArtCrop(ctx context.Context, card scryfall.Card) (image.Image, string, error) {
 	f.artCalls.Add(1)
 	f.mu.Lock()

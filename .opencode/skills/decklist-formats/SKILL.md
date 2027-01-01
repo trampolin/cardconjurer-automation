@@ -1,6 +1,6 @@
 ---
 name: decklist-formats
-description: Decklist input formats for cardconjurer-automation - the implemented 4-column CSV (count,name,set,collector number) with header, BOM, trimming and validation rules, the implemented name list (one card per line, optional count, optional pinned printing, oldest printing otherwise) with format detection and the resolved CSV, multi-face names with " // ", project and file naming (incl. back faces from Scryfall), plus Moxfield and Archidekt exports and their unofficial URL APIs. Use when parsing, validating or importing decklists, changing pkg/decklist_parser, pkg/resolver or pkg/common naming, or building the web UI decklist step.
+description: Decklist input formats for cardconjurer-automation - the implemented 4-column CSV (count,name,set,collector number) with header, BOM, trimming and validation rules, the implemented name list (one card per line, optional count, optional pinned printing, oldest printing otherwise) with format detection and the resolved CSV, replacement of stamped printings (date stamp, promo-pack stamp) by the unstamped same-art printing, multi-face names with " // ", project and file naming (incl. back faces from Scryfall), plus Moxfield and Archidekt exports and their unofficial URL APIs. Use when parsing, validating or importing decklists, changing pkg/decklist_parser, pkg/resolver or pkg/common naming, or building the web UI decklist step.
 ---
 
 # Decklist formats
@@ -47,7 +47,8 @@ Rules as implemented:
   joined with `" // "` (3+ faces such as `Who // What // When // Where // Why` keep the
   full rest). `Name` keeps the raw column.
 - The printing is looked up on Scryfall by set + collector number, so the name is for
-  display, file names and artwork; Scryfall's data decides what is rendered.
+  display, file names and artwork; Scryfall's data decides what is rendered. A
+  stamped printing is replaced first (see "Stamped printings").
 - Whether a card has a printed back is decided by the Scryfall `layout`
   (`common.IsDoubleFacedLayout`: `transform`, `modal_dfc`, ...), not by `//`. Split,
   adventure and flip cards have `//` but one physical face; a split row renders one
@@ -55,7 +56,8 @@ Rules as implemented:
 - `ParseReader` and `DecklistParser.Parse()` are CSV only; `ParseAuto` and
   `DecklistParser.ParseWithFormat()` detect the format (CLI and API use those).
 
-Rewriting a row (web UI printing switch, `pkg/decklist_parser/update_row.go`):
+Rewriting a row (web UI printing switch and the stamp step of web CSV jobs,
+`pkg/decklist_parser/update_row.go`):
 - `UpdateRow(data, dataRow, oldSet, oldCollector, newSet, newCollector)` replaces the
   set and collector number of one data row (0-based, the header does not count). It
   refuses when the row no longer holds `oldSet` / `oldCollector` (trimmed,
@@ -150,14 +152,17 @@ Scryfall side in the `scryfall-api` skill, `Client.OldestPrinting`):
   result.
 - Paper only, no oversized, no gold border, no memorabilia sets; promos count.
   Earliest `released_at`, then lowest collector number (numeric prefix first), then set
-  code (`scryfall.PickOldest`). All copies of a row use that one printing
-  (`4 forest` -> lea 294).
+  code (`scryfall.PickOldest`; a stamped pick gives way to the oldest unstamped
+  printing with the same front illustration on the same page). All copies of a row
+  use that one printing (`4 forest` -> lea 294).
 - After the lookup the row's name is Scryfall's `name`; a name Scryfall does not know
   fails only that row (`*scryfall.NoPrintingError`, matches `ErrNotFound`).
+- `Resolve` ends with the stamp step (`Unstamp`) on all rows, pinned and looked up.
 
 Resolved CSV (`WriteResolvedCSV(cards)` returns the bytes and the data-row index per
 card, -1 for left-out rows): header `count,name,set,collector`, rows in list order,
-looked-up rows with Scryfall's name, pinned rows as written, not-found rows left out.
+looked-up rows with Scryfall's name, pinned rows as written, not-found rows left out;
+stamped printings already replaced.
 - CLI: `<input dir>/<input stem>.csv`, written atomically after the lookup and before
   rendering; an existing file is overwritten with a warning; never the input file
   itself (a name list saved as `.csv` gets a warning to rename it to `.txt`).
@@ -165,6 +170,27 @@ looked-up rows with Scryfall's name, pinned rows as written, not-found rows left
   `<project>/<project>.csv` is written after the lookup (not on a stop during it).
 - The cards filter matches the front name as written (before the lookup); every row
   is still looked up so the CSV holds the whole deck.
+
+## Stamped printings (implemented)
+
+User decision (`docs/design-renderer.md`, contract `docs/api.md` "Stamped
+printings"): a printing whose Scryfall `promo_types` has `datestamped` or `stamped`
+is replaced by the oldest unstamped paper printing of the same card with the same
+front illustration (`scryfall.Client.UnstampedPrinting`), if one exists, for every
+row with a printing: CSV rows, pinned name-list rows, looked-up rows, and the version
+chosen in the card modal. `pkg/resolver.Unstamp(ctx, f, logger, cards, stop)` does
+one batch lookup, one search per distinct stamped printing, and returns the replaced
+cards (same count, name as written and `Line`; only set and collector change).
+Failures keep the row. Where it runs and what is written:
+- CLI, name list: inside `Resolve`; the resolved CSV holds the replacements.
+- CLI, 4-column CSV: on the filtered rows, in memory only; the input is never
+  rewritten; each replacement is logged at info level.
+- Web, every job: in the lookup phase (`Job.resolving`, SSE `resolved`). CSV jobs
+  (new job and open project) check all rows and rewrite only the replaced rows of
+  `<project>.csv` with `UpdateRow`, once, atomically; a row that cannot be rewritten
+  keeps its stamped printing so job and CSV agree. A stop during the phase changes
+  nothing.
+- An older PNG of the stamped printing stays orphaned in `cards/`.
 
 ## URL import (not implemented, needs a product decision)
 
@@ -186,5 +212,6 @@ Paste and upload of text/CSV exports is the safe default.
 Everything is parsed into `common.CardInfo` (count, raw name, front and back names,
 set, collector number). New formats add a parser that produces the same model; the
 rest of the pipeline must not care about the source format. Name-list rows without a
-pin have an empty set and collector number until `pkg/resolver` fills them in; only
-resolved rows reach `pkg/pipeline`.
+pin have an empty set and collector number until `pkg/resolver` fills them in, and
+stamped printings are replaced by `pkg/resolver.Unstamp`; only resolved rows reach
+`pkg/pipeline`.

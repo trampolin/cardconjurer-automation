@@ -460,6 +460,16 @@ func (a *Api) handlePutPrinting(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, newError(http.StatusBadRequest, codeInvalidPrinting, "printing %s %s is a different card", body.Set, body.CollectorNumber))
 		return
 	}
+	if next.IsStamped() {
+		repl, found, err := a.cfg.Scryfall.UnstampedPrinting(ctx, next)
+		switch {
+		case err != nil:
+			a.logger.Warnw("stamp check failed, using the chosen stamped printing", "set", next.Set, "collector", next.CollectorNumber, "error", err)
+		case found:
+			a.logger.Infow("using an unstamped printing instead of the stamped one", "from", next.Set+" "+next.CollectorNumber, "to", repl.Set+" "+repl.CollectorNumber)
+			next = repl
+		}
+	}
 
 	v, aerr := a.applyEdit(ctx, editPlan{j: j, index: i, old: e, newInfo: withPrinting(e.info, next.Set, next.CollectorNumber), data: next})
 	if aerr != nil {

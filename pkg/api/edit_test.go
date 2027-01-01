@@ -30,6 +30,47 @@ type editSource struct {
 	printings    []scryfall.Card
 	printingsErr error
 	searched     []string // oracle ids asked for
+
+	// stamped maps a collector number to the collector number of its unstamped
+	// replacement: Lookup marks such printings as datestamped and
+	// UnstampedPrinting returns the replacement. unstampGate (optional) blocks
+	// every UnstampedPrinting call until closed; unstampStarted gets a value per call.
+	stamped        map[string]string
+	unstampErr     error
+	unstampGate    chan struct{}
+	unstampStarted chan string
+	unstampCalls   []string
+}
+
+func (s *editSource) unstampCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.unstampCalls)
+}
+
+func (s *editSource) UnstampedPrinting(ctx context.Context, c scryfall.Card) (scryfall.Card, bool, error) {
+	s.mu.Lock()
+	s.unstampCalls = append(s.unstampCalls, c.CollectorNumber)
+	s.mu.Unlock()
+	if s.unstampStarted != nil {
+		s.unstampStarted <- c.CollectorNumber
+	}
+	if s.unstampGate != nil {
+		select {
+		case <-s.unstampGate:
+		case <-ctx.Done():
+			return c, false, ctx.Err()
+		}
+	}
+	if s.unstampErr != nil {
+		return c, false, s.unstampErr
+	}
+	repl, ok := s.stamped[c.CollectorNumber]
+	if !ok {
+		return c, false, nil
+	}
+	c.CollectorNumber, c.PromoTypes = repl, nil
+	return c, true, nil
 }
 
 func newEditSource() *editSource { return &editSource{} }
@@ -61,6 +102,9 @@ func (s *editSource) Lookup(ctx context.Context, ids []scryfall.Identifier) (scr
 			c.OracleID = o
 		}
 		c.IllustrationID = "ill-" + k.CollectorNumber
+		if _, ok := s.stamped[k.CollectorNumber]; ok {
+			c.PromoTypes = []string{"datestamped"}
+		}
 		res.Cards[k] = c
 	}
 	return res, nil

@@ -73,6 +73,19 @@ type Card struct {
 	SetName        string `json:"set_name,omitempty"`
 	// ReleasedAt is YYYY-MM-DD as Scryfall gives it.
 	ReleasedAt string `json:"released_at,omitempty"`
+	// PromoTypes is Scryfall's promo_types (for example "datestamped", "stamped").
+	PromoTypes []string `json:"promo_types,omitempty"`
+}
+
+// IsStamped reports whether the printing's art carries a stamp: a release date
+// ("datestamped") or a promo-pack planeswalker symbol ("stamped").
+func (c Card) IsStamped() bool {
+	for _, p := range c.PromoTypes {
+		if p == "datestamped" || p == "stamped" {
+			return true
+		}
+	}
+	return false
 }
 
 // EffectiveOracleID returns the top-level oracle id, else the one of the first face.

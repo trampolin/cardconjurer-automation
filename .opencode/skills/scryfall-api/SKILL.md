@@ -1,6 +1,6 @@
 ---
 name: scryfall-api
-description: Scryfall REST API for Magic card data - required headers, hard rate limits, exact printings by set and collector number, batch lookup via /cards/collection, printings with distinct art via /cards/search, the oldest paper printing of a card name (name-list decklists), card fields needed to render a card (oracle text, flavor, colors, color identity, artist, border color, keywords), art_crop images incl. split halves and the creature-saga trim, layouts the renderer supports (normal, saga, split, transform, modal_dfc) and card_faces, the versioned on-disk cache and fixtures. Use when resolving or validating decklist printings, building or changing pkg/scryfall or pkg/resolver, mapping Scryfall data to render.Card, fetching artwork, listing printings for the web UI, or adding any code that calls api.scryfall.com.
+description: Scryfall REST API for Magic card data - required headers, hard rate limits, exact printings by set and collector number, batch lookup via /cards/collection, printings with distinct art via /cards/search, the oldest paper printing of a card name (name-list decklists), replacing stamped printings (date stamp, promo-pack stamp) by the unstamped printing with the same art, card fields needed to render a card (oracle text, flavor, colors, color identity, artist, border color, keywords), art_crop images incl. split halves and the creature-saga trim, layouts the renderer supports (normal, saga, split, transform, modal_dfc) and card_faces, the versioned on-disk cache and fixtures. Use when resolving or validating decklist printings, building or changing pkg/scryfall or pkg/resolver, mapping Scryfall data to render.Card, fetching artwork, listing printings for the web UI, or adding any code that calls api.scryfall.com.
 ---
 
 # Scryfall API
@@ -39,7 +39,8 @@ the docs if behavior seems different.
 | Exact printing | `GET /cards/{set}/{collector_number}` (set code lowercase; collector numbers may contain letters, `-`, `★`, e.g. `124p`, `SNC-51` for `plst`; URL-escape the path segment) |
 | Batch of printings | `POST /cards/collection` with `{"identifiers":[{"set":"7ed","collector_number":"253"}, ...]}`; max 75 identifiers per request; response has `data` (found cards) and `not_found` (unmatched identifiers) |
 | Printings of a card with distinct art | `GET /cards/search?q=oracleid:<oracle_id> game:paper&unique=art&order=released&dir=desc` (search class, 2/s); paginated (175 per page), follow `next_page` (`Client.Printings` follows at most `MaxSearchPages` = 10 pages and only `next_page` URLs on the API host); a 404 means no results |
-| Oldest paper printing of a name | `GET /cards/search?q=!"<name>" game:paper -is:oversized -border:gold -st:memorabilia&unique=prints&order=released&dir=asc` (search class, 2/s), first page only (`Client.OldestPrinting`, query from `OldestPrintingQuery`, pick by `PickOldest`: earliest `released_at`, then lowest collector number with the numeric prefix compared numerically, then set code). The name's inner whitespace is collapsed. Scryfall does **not** accept backslash escapes inside `!"…"` (checked 2027-01-01: `!"Kongming, \"Sleeping Dragon\""` gives 404); a name containing `"` is quoted with single quotes (`!'Kongming, "Sleeping Dragon"'` finds ptk 9); a name with both `"` and `'` is not searched (not found). A 404 gives `*NoPrintingError` (matches `ErrNotFound`) |
+| Oldest paper printing of a name | `GET /cards/search?q=!"<name>" game:paper -is:oversized -border:gold -st:memorabilia&unique=prints&order=released&dir=asc` (search class, 2/s), first page only (`Client.OldestPrinting`, query from `OldestPrintingQuery`, pick by `PickOldest`: earliest `released_at`, then lowest collector number with the numeric prefix compared numerically, then set code; if that pick is stamped, the oldest unstamped printing in the same slice with the same front illustration wins). The name's inner whitespace is collapsed. Scryfall does **not** accept backslash escapes inside `!"…"` (checked 2027-01-01: `!"Kongming, \"Sleeping Dragon\""` gives 404); a name containing `"` is quoted with single quotes (`!'Kongming, "Sleeping Dragon"'` finds ptk 9); a name with both `"` and `'` is not searched (not found). A 404 gives `*NoPrintingError` (matches `ErrNotFound`) |
+| Unstamped printing with the same art | `GET /cards/search?q=oracleid:<oracle_id> illustrationid:<front illustration_id> game:paper -is:datestamped -is:stamped -is:oversized -border:gold -st:memorabilia&unique=prints&order=released&dir=asc` (search class, 2/s), first page only (`Client.UnstampedPrinting(ctx, card)`; no request when the card is not stamped or lacks an oracle or front illustration id; results that are stamped or have another front illustration or oracle are dropped, then `PickOldest`; a 404 or no usable result means "no replacement"). `is:datestamped`, `is:stamped` and `illustrationid:` were verified live on 2027-01-01 (Arcane Adaptation pxln 46s -> xln 46; Archangel Avacyn psoi 5s -> soi 5 with the face-0 illustration id) |
 | By name | `GET /cards/named?exact=<name>` or `?fuzzy=<name>`, optional `&set=<code>` |
 | Errors | non-2xx returns an error object: `{"object":"error","status":404,"code":"not_found","details":"..."}` |
 
@@ -54,6 +55,20 @@ matches; checked 2027-01-01), which is why the oldest-printing lookup uses the e
 search (`!"fire"` finds Fire // Ice; lowercase and missing diacritics match, e.g.
 `lim-dul the necromancer`). Verified picks: `sol ring` -> lea 269, `forest` -> lea 294
 (lea 295 has the same date), `fire` -> apc 128.
+
+## Stamped printings
+
+A printing is stamped (`Card.IsStamped()`) when `promo_types` contains `datestamped`
+(prerelease/release date in the art) or `stamped` (promo-pack planeswalker symbol in
+the art); both show in the `art_crop` fallback. The user wants them avoided
+everywhere (`docs/api.md`, "Stamped printings"): `pkg/resolver.Unstamp` runs one
+batch `Lookup` of all rows with a printing, then `UnstampedPrinting` per distinct
+stamped printing (sequential), and replaces those rows before the pipeline. Lookup
+or search failures keep the row (warning), they never fail a card. Unstamped decks
+cost no search. Scryfall's `unique=art` representatives and the oldest-printing pick
+already prefer the unstamped set printing in the cases checked (ties on date go to
+the lower collector number: `46` < `46p` < `46s`), so the main real-world source of
+stamped printings is pinned rows (CSV, Moxfield `(PXLN) 46s`).
 
 ## Card fields for rendering (`render.Card`)
 
@@ -79,7 +94,8 @@ Not rendered, used by the web UI card edits (`pkg/api`): `oracle_id` (printings
 search, same-card check on a printing switch; per face in `card_faces` when absent at
 the top level), `illustration_id` (marks the current art in the printings list; per
 face for double-faced cards), `set_name`, `released_at`, `image_uris.normal` (tile
-image, per face for double-faced cards).
+image, per face for double-faced cards). `promo_types` (`Card.PromoTypes`) feeds
+`IsStamped` (see "Stamped printings").
 
 Example (7ed 253, verified 2026-12-31): Llanowar Elves, `{G}`,
 `Creature — Elf Druid`, `{T}: Add {G}.`, flavor "Llanowar covers a million square
@@ -145,7 +161,7 @@ Saga example (dom 21, verified 2027-01-01): History of Benalia, `{1}{W}{W}`,
   Dungeons, attractions and sticker sheets have layout `normal` and currently render
   as normal cards (backlog #65).
 
-## Cache (`pkg/scryfall/lookup.go`, `search.go`, `oldest.go`, `client.go`)
+## Cache (`pkg/scryfall/lookup.go`, `search.go`, `oldest.go`, `unstamped.go`, `client.go`)
 
 - Card JSON: one file per printing under the cache dir
   (`os.UserCacheDir()/cardconjurer-automation/scryfall` by default), fresh for 7 days
@@ -153,23 +169,33 @@ Saga example (dom 21, verified 2027-01-01): History of Benalia, `{1}{W}{W}`,
   refetch fails (offline, 429, 5xx). Images are kept until deleted, keyed by URL
   without the `?timestamp`.
 - The cache stores our `Card` struct, not Scryfall's raw response, so it is versioned:
-  `{"cc_cache_version": 3, "card": {...}}` (`cacheEntryVersion`; version 2 added
+  `{"cc_cache_version": 4, "card": {...}}` (`cacheEntryVersion`; version 2 added
   `border_color`, version 3 added `oracle_id`, `illustration_id`, `set_name`,
-  `released_at` and per-face `oracle_id` / `illustration_id`). Bump the version
-  whenever code starts relying on a newly added `Card` field. Old unversioned entries
-  (a bare `Card`) count as expired (refetched, rewritten as the current version) but
-  are still served as stale when Scryfall is unreachable. Entries of any other version
-  (incl. version 2), corrupt files, `card: null` and entries for the wrong printing
-  are plain misses (no stale use). Outdated entries log at Debug, corrupt ones at Warn.
+  `released_at` and per-face `oracle_id` / `illustration_id`, version 4 added
+  `promo_types` for stamped printings). Bump the version whenever code starts relying
+  on a newly added `Card` field, and keep the previous version as a stale fallback.
+  Old unversioned entries (a bare `Card`) and version-3 entries count as expired
+  (refetched, rewritten as the current version) but are still served as stale when
+  Scryfall is unreachable (a version-3 card then counts as unstamped). Entries of any
+  other version (incl. version 2), corrupt files, `card: null` and entries for the
+  wrong printing are plain misses (no stale use). Outdated entries log at Debug,
+  corrupt ones at Warn.
 - Printings searches: one file per oracle id under `<cache>/search/<oracle_id>.json`
-  (`{"cc_cache_version": 3, "cards": [...]}`), same version and 7-day TTL as card
-  JSON, served stale when a refetch fails (not after a cancellation); other versions
-  and corrupt files are misses.
+  (`{"cc_cache_version": 4, "cards": [...]}`), same version and 7-day TTL as card
+  JSON, served stale when a refetch fails (not after a cancellation); version-3
+  entries count as expired but are served stale the same way; other versions and
+  corrupt files are misses.
 - Oldest-printing searches: one file per normalized name (`NormalizeName`: lowercase,
   trimmed, inner whitespace collapsed) under
   `<cache>/oldest/<safe name, max 80 bytes>-<sha256 prefix>.json`
-  (`{"cc_cache_version": 3, "name": "<normalized>", "card": {...}}`), same version,
+  (`{"cc_cache_version": 4, "name": "<normalized>", "card": {...}}`), same version,
   TTL and stale rules as the printings search; an entry whose `name` differs is a miss.
+- Unstamped-printing searches: one file per front illustration id under
+  `<cache>/unstamped/<safe illustration id>.json`
+  (`{"cc_cache_version": 4, "illustration_id": "...", "oracle_id": "...", "card": {...}|null}`;
+  `card: null` caches "no replacement"), same TTL and stale rules (never after a
+  cancellation); another version, illustration or oracle id is a miss. Only a 404
+  is cached as "none"; other errors are not cached.
 - Writes are atomic and run under per-key locks.
 
 ## How it fits this project
@@ -181,13 +207,19 @@ Saga example (dom 21, verified 2027-01-01): History of Benalia, `{1}{W}{W}`,
 - Name-list decklists (`docs/api.md`, "Decklist formats"): rows without set and number
   are resolved first by `pkg/resolver.Resolve` with `Client.OldestPrinting`, one search
   per distinct front name, sequentially (about 50 s for a new 100-card deck, cached
-  afterwards); then they go through the batch lookup like CSV rows.
+  afterwards); `Resolve` then runs the stamp step (`Unstamp`) on all rows; then they
+  go through the batch lookup like CSV rows.
+- Stamped printings of CSV rows are replaced by `pkg/resolver.Unstamp` before the
+  pipeline (CLI: filtered rows, in memory only; web: all rows, replaced rows rewritten
+  in `<project>.csv`), and on a printing switch in the card modal (`pkg/api`).
 - The web UI's card modal lists a card's paper printings with distinct art
   (`Client.Printings(ctx, oracleID)`, part of the `Source` interface) and can switch
   a card to one of them (`docs/api.md`, "Card edits").
 - Keep the client behind an interface so unit tests use a fake (fakes implement
-  `Lookup`, `ArtCrop`, `Printings` and `OldestPrinting`); record the JSON for
-  the renderer fixtures (Llanowar Elves, Serra Angel, Wrath of God, Prodigal Sorcerer,
-  Lightning Helix, Adarkar Wastes, Forest, Island, Wastes) in `testdata/`. Saga and
-  DFC fixtures are Go literals in the tests; real creature-saga `art_crop`s live in
-  `testdata/artcrop/` (provided by the user, not modified by agents).
+  `Lookup`, `ArtCrop`, `Printings`, `OldestPrinting` and `UnstampedPrinting`;
+  `resolver.Finder` needs `OldestPrinting`, `Lookup` and `UnstampedPrinting`); record
+  the JSON for the renderer fixtures (Llanowar Elves, Serra Angel, Wrath of God,
+  Prodigal Sorcerer, Lightning Helix, Adarkar Wastes, Forest, Island, Wastes) in
+  `testdata/`. Saga and DFC fixtures are Go literals in the tests; real creature-saga
+  `art_crop`s live in `testdata/artcrop/` (provided by the user, not modified by
+  agents).

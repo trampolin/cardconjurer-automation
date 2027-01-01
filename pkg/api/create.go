@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 
+	"go.uber.org/zap"
+
 	"cardconjurer-automation/pkg/common"
 	"cardconjurer-automation/pkg/decklist_parser"
 	"cardconjurer-automation/pkg/pipeline"
@@ -35,7 +37,7 @@ type jobRequest struct {
 	rows         []int             // data row in the CSV of each card of cards (CSV only)
 	format       decklist_parser.Format
 	all          []common.CardInfo // name list only: every row, before the filter
-	allIdx       []int             // name list only: index in all of each card of cards
+	allIdx       []int             // name list: index in all of each card of cards (CSV jobs reuse rows for this)
 	opts         optionsJSON
 	cardback     []byte // nil: none uploaded
 	cardbackExt  string // ".png" or ".jpg" when uploaded
@@ -237,6 +239,9 @@ func (a *Api) parseRequest(w http.ResponseWriter, r *http.Request) (*jobRequest,
 		req.all = all
 		req.allIdx = req.rows
 		req.rows = nil
+	} else {
+		// CSV: req.rows are the indexes in all as well (one card per data row).
+		req.all = all
 	}
 
 	if f.cardback != nil {
@@ -391,68 +396,42 @@ func (a *Api) launchLocked(req *jobRequest, dir, cardbackName string) (*job, *ap
 	j.plCfg = plCfg
 	j.csvPath = filepath.Join(dir, req.project+".csv")
 	j.cardbackPath = cardbackPath
-
+	j.csvRows = req.rows
+	j.resolving = true
+	j.lookupStop = make(chan struct{})
 	if req.format == decklist_parser.FormatNames {
 		j.format = string(decklist_parser.FormatNames)
-		j.resolving = true
-		j.lookupStop = make(chan struct{})
-		a.jobs[id] = j
-		a.latest[req.project] = j
-		a.running = j
-		a.logger.Infow("Job started", "job", id, "project", req.project, "cards", len(req.cards), "workers", opts.Workers, "format", "names")
-		go a.runNameList(j, req, rcfg)
-		return j, nil
 	}
-
-	rn, err := runner.New(rcfg, a.logger.With("job", id), req.cards)
-	if err != nil {
-		return nil, internalError(a, "could not create the render pipeline", err)
-	}
-	j.rn = rn
-	j.csvRows = req.rows
 	a.jobs[id] = j
 	a.latest[req.project] = j
 	a.running = j
-	a.logger.Infow("Job started", "job", id, "project", req.project, "cards", len(req.cards), "workers", opts.Workers)
-
-	go func() {
-		out := rn.Run(a.baseCtx)
-		j.finish(out, a.baseCtx.Err() != nil && len(out.Summary.NotProcessed) > 0)
-		a.logger.Infow("Job finished", "job", id, "rendered", out.Summary.Rendered, "skipped", out.Summary.Skipped,
-			"failed", len(out.Summary.Failed), "notProcessed", len(out.Summary.NotProcessed), "xmlWritten", out.XMLWritten)
-	}()
+	a.logger.Infow("Job started", "job", id, "project", req.project, "cards", len(req.cards), "workers", opts.Workers, "format", j.format)
+	go a.runJob(j, req, rcfg)
 	return j, nil
 }
 
-// runNameList is the body of a name-list job: look up the printings, write the
-// resolved CSV, then render like a CSV job.
-func (a *Api) runNameList(j *job, req *jobRequest, rcfg runner.Config) {
+// runJob is the body of every job: the lookup phase (oldest printings of a name
+// list, then the stamp check of every row), then rendering.
+func (a *Api) runJob(j *job, req *jobRequest, rcfg runner.Config) {
 	logger := a.logger.With("job", j.id)
-	res, err := resolver.Resolve(a.baseCtx, a.cfg.Scryfall, logger, req.all, j.lookupStop)
-	if err != nil {
-		logger.Infow("Job stopped during the printing lookup", "error", err)
-		j.abortLookup("stopped before the printings were looked up", true)
+	var (
+		resolved []common.CardInfo
+		errs     []error
+		rows     []int
+		ok       bool
+	)
+	if req.format == decklist_parser.FormatNames {
+		resolved, errs, rows, ok = a.resolveNames(j, req, logger)
+	} else {
+		resolved, errs, rows, ok = a.unstampCSV(j, req, logger)
+	}
+	if !ok {
 		return
 	}
-	data, rowsAll, err := decklist_parser.WriteResolvedCSV(res.Cards)
-	if err == nil {
-		err = writeFileAtomic(j.csvPath, data)
-	}
-	if err != nil {
-		logger.Errorw("Could not write the resolved decklist", "error", err)
-		j.abortLookup("could not write the resolved decklist", false)
-		return
-	}
-
-	// Job cards are the filtered rows of the list; map them to the lookup result.
-	resolved := make([]common.CardInfo, len(req.allIdx))
-	errs := make([]error, len(req.allIdx))
-	rows := make([]int, len(req.allIdx))
 	var renderable []common.CardInfo
-	for i, p := range req.allIdx {
-		resolved[i], errs[i], rows[i] = res.Cards[p], res.Errs[p], rowsAll[p]
-		if resolved[i] != nil {
-			renderable = append(renderable, resolved[i])
+	for _, c := range resolved {
+		if c != nil {
+			renderable = append(renderable, c)
 		}
 	}
 	rn, err := runner.New(rcfg, logger, renderable)
@@ -467,6 +446,115 @@ func (a *Api) runNameList(j *job, req *jobRequest, rcfg runner.Config) {
 	j.finish(out, a.baseCtx.Err() != nil && len(out.Summary.NotProcessed) > 0)
 	logger.Infow("Job finished", "rendered", out.Summary.Rendered, "skipped", out.Summary.Skipped,
 		"failed", len(out.Summary.Failed), "notProcessed", len(out.Summary.NotProcessed), "xmlWritten", out.XMLWritten)
+}
+
+// resolveNames looks up a name list and writes the resolved CSV. ok is false
+// when the job was aborted.
+func (a *Api) resolveNames(j *job, req *jobRequest, logger *zap.SugaredLogger) (resolved []common.CardInfo, errs []error, rows []int, ok bool) {
+	res, err := resolver.Resolve(a.baseCtx, a.cfg.Scryfall, logger, req.all, j.lookupStop)
+	if err != nil {
+		logger.Infow("Job stopped during the printing lookup", "error", err)
+		j.abortLookup("stopped before the printings were looked up", true)
+		return nil, nil, nil, false
+	}
+	data, rowsAll, err := decklist_parser.WriteResolvedCSV(res.Cards)
+	if err == nil {
+		err = writeFileAtomic(j.csvPath, data)
+	}
+	if err != nil {
+		logger.Errorw("Could not write the resolved decklist", "error", err)
+		j.abortLookup("could not write the resolved decklist", false)
+		return nil, nil, nil, false
+	}
+
+	// Job cards are the filtered rows of the list; map them to the lookup result.
+	resolved = make([]common.CardInfo, len(req.allIdx))
+	errs = make([]error, len(req.allIdx))
+	rows = make([]int, len(req.allIdx))
+	for i, p := range req.allIdx {
+		resolved[i], errs[i], rows[i] = res.Cards[p], res.Errs[p], rowsAll[p]
+	}
+	return resolved, errs, rows, true
+}
+
+// unstampCSV runs the stamp check over every row of a CSV job, rewrites the
+// replaced rows of the project CSV once, and maps the result to the job's cards.
+// ok is false when the job was aborted (stop or shutdown; the CSV is untouched).
+func (a *Api) unstampCSV(j *job, req *jobRequest, logger *zap.SugaredLogger) (resolved []common.CardInfo, errs []error, rows []int, ok bool) {
+	out, reps, err := resolver.Unstamp(a.baseCtx, a.cfg.Scryfall, logger, req.all, j.lookupStop)
+	if err != nil {
+		logger.Infow("Job stopped during the stamp check", "error", err)
+		j.abortLookup("stopped before the printings were checked", true)
+		return nil, nil, nil, false
+	}
+	// Last chance to stop before the CSV is touched.
+	if a.beforeStampRewrite != nil {
+		a.beforeStampRewrite(j)
+	}
+	select {
+	case <-j.lookupStop:
+		logger.Infow("Job stopped during the stamp check")
+		j.abortLookup("stopped before the printings were checked", true)
+		return nil, nil, nil, false
+	case <-a.baseCtx.Done():
+		logger.Infow("Job stopped during the stamp check", "error", a.baseCtx.Err())
+		j.abortLookup("stopped before the printings were checked", true)
+		return nil, nil, nil, false
+	default:
+	}
+	if len(reps) > 0 {
+		done, err := rewriteStampedRows(j.csvPath, reps, logger)
+		if err != nil {
+			logger.Warnw("Could not update the project CSV, keeping the stamped printings", "error", err)
+		}
+		for _, r := range reps {
+			if !done[r.Index] {
+				out[r.Index] = req.all[r.Index] // the job and the CSV must agree
+				continue
+			}
+			logger.Infow("using an unstamped printing instead of a stamped one", "name", r.Old.GetNameFront(),
+				"from", r.Old.GetSet()+" "+r.Old.GetCollectorNumber(), "to", r.New.GetSet()+" "+r.New.GetCollectorNumber())
+		}
+	}
+	resolved = make([]common.CardInfo, len(req.rows))
+	errs = make([]error, len(req.rows))
+	for i, p := range req.rows {
+		resolved[i] = req.cards[i]
+		if p >= 0 && p < len(out) {
+			resolved[i] = out[p]
+		} else {
+			logger.Warnw("CSV row index out of range, using the card as parsed", "card", i, "row", p)
+		}
+	}
+	return resolved, errs, req.rows, true
+}
+
+// rewriteStampedRows sets the new printing of every replaced row in the CSV at
+// path and writes the file once, atomically. It returns the data rows it really
+// rewrote: a row that no longer holds the old printing is skipped with a
+// warning, and when the file cannot be read or written no row counts.
+func rewriteStampedRows(path string, reps []resolver.Replacement, logger *zap.SugaredLogger) (map[int]bool, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	done := make(map[int]bool)
+	for _, r := range reps {
+		updated, err := decklist_parser.UpdateRow(data, r.Index, r.Old.GetSet(), r.Old.GetCollectorNumber(), r.New.GetSet(), r.New.GetCollectorNumber())
+		if err != nil {
+			logger.Warnw("CSV row skipped, keeping its stamped printing: it no longer holds it", "row", r.Index, "error", err)
+			continue
+		}
+		data = updated
+		done[r.Index] = true
+	}
+	if len(done) == 0 {
+		return done, nil
+	}
+	if err := writeFileAtomic(path, data); err != nil {
+		return nil, err
+	}
+	return done, nil
 }
 
 // saveCardback stores an uploaded cardback or finds the one of an earlier run.

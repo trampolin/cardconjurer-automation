@@ -68,10 +68,17 @@ func (c *Client) readOldest(norm string) (Card, time.Time, bool) {
 		c.logger.Warnw("corrupt scryfall oldest-printing cache entry, refetching", "path", p)
 		return Card{}, time.Time{}, false
 	}
-	if entry.Version != cacheEntryVersion || entry.Card == nil || entry.Name != norm {
+	if entry.Name != norm || entry.Card == nil {
 		return Card{}, time.Time{}, false
 	}
-	return *entry.Card, st.ModTime(), true
+	switch entry.Version {
+	case cacheEntryVersion:
+		return *entry.Card, st.ModTime(), true
+	case previousCacheEntryVersion:
+		// Expired on purpose: refetched, served only when that fails.
+		return *entry.Card, time.Time{}, true
+	}
+	return Card{}, time.Time{}, false
 }
 
 func (c *Client) writeOldest(norm string, card Card) {
@@ -173,6 +180,27 @@ func PickOldest(cards []Card) (Card, bool) {
 		if olderPrinting(cd, best) {
 			best = cd
 		}
+	}
+	if !best.IsStamped() {
+		return best, true
+	}
+	// A stamped pick is replaced by the oldest unstamped printing of the same art.
+	ill := best.FrontIllustrationID()
+	if ill == "" {
+		return best, true
+	}
+	var alt *Card
+	for i := range cards {
+		cd := cards[i]
+		if cd.IsStamped() || cd.FrontIllustrationID() != ill {
+			continue
+		}
+		if alt == nil || olderPrinting(cd, *alt) {
+			alt = &cards[i]
+		}
+	}
+	if alt != nil {
+		return *alt, true
 	}
 	return best, true
 }

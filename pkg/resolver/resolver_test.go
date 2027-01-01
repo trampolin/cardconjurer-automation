@@ -15,6 +15,135 @@ type fakeFinder struct {
 	calls []string
 	cards map[string]scryfall.Card // by lowercase name
 	onGet func(name string)
+
+	printings    map[string]scryfall.Card // "set/number"
+	replacements map[string]scryfall.Card // stamped "set/number" -> replacement
+	searchErr    error
+	lookups      [][]scryfall.Identifier
+	searches     []string
+}
+
+func (f *fakeFinder) Lookup(_ context.Context, ids []scryfall.Identifier) (scryfall.LookupResult, error) {
+	f.lookups = append(f.lookups, ids)
+	res := scryfall.LookupResult{Cards: map[scryfall.Identifier]scryfall.Card{}}
+	for _, id := range ids {
+		k := id.Key()
+		if c, ok := f.printings[k.Set+"/"+k.CollectorNumber]; ok {
+			res.Cards[k] = c
+		}
+	}
+	return res, nil
+}
+
+func (f *fakeFinder) UnstampedPrinting(_ context.Context, c scryfall.Card) (scryfall.Card, bool, error) {
+	k := c.Set + "/" + c.CollectorNumber
+	f.searches = append(f.searches, k)
+	if f.searchErr != nil {
+		return c, false, f.searchErr
+	}
+	if r, ok := f.replacements[k]; ok {
+		return r, true, nil
+	}
+	return c, false, nil
+}
+
+func TestUnstamp(t *testing.T) {
+	stamped := scryfall.Card{Set: "pxln", CollectorNumber: "46s", PromoTypes: []string{"datestamped"}}
+	f := &fakeFinder{
+		printings: map[string]scryfall.Card{
+			"pxln/46s": stamped,
+			"lea/269":  {Set: "lea", CollectorNumber: "269"},
+		},
+		replacements: map[string]scryfall.Card{"pxln/46s": {Set: "xln", CollectorNumber: "46"}},
+	}
+	cards := list(t, "2 Arcane Adaptation (PXLN) 46s\nSol Ring (LEA) 269\n1 Arcane Adaptation (PXLN) 46s\nForest\n")
+	out, reps, err := Unstamp(t.Context(), f, nil, cards, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.lookups) != 1 || len(f.lookups[0]) != 2 {
+		t.Fatalf("want one batch lookup of the 2 distinct printings, got %v", f.lookups)
+	}
+	if len(f.searches) != 1 {
+		t.Fatalf("searches = %v, want one per distinct stamped printing", f.searches)
+	}
+	if len(reps) != 2 || reps[0].Index != 0 || reps[1].Index != 2 {
+		t.Fatalf("reps = %+v", reps)
+	}
+	if out[0].GetSet() != "xln" || out[0].GetCount() != 2 || out[0].GetNameFront() != "Arcane Adaptation" || out[0].(*decklist_parser.Card).Line != 1 {
+		t.Fatalf("out[0] = %+v", out[0])
+	}
+	if out[1] != cards[1] || out[3] != cards[3] {
+		t.Fatal("unstamped and unresolved rows must stay the same card")
+	}
+	if cards[0].GetSet() != "PXLN" {
+		t.Fatal("input must not change")
+	}
+}
+
+func TestUnstampNoStampedNoSearch(t *testing.T) {
+	f := &fakeFinder{printings: map[string]scryfall.Card{"lea/269": {Set: "lea", CollectorNumber: "269"}}}
+	_, reps, err := Unstamp(t.Context(), f, nil, list(t, "Sol Ring (LEA) 269\n"), nil)
+	if err != nil || len(reps) != 0 || len(f.searches) != 0 {
+		t.Fatalf("reps %v searches %v err %v", reps, f.searches, err)
+	}
+}
+
+func TestUnstampFailuresKeepRows(t *testing.T) {
+	stamped := scryfall.Card{Set: "pxln", CollectorNumber: "46s", PromoTypes: []string{"stamped"}}
+	cards := list(t, "Arcane Adaptation (PXLN) 46s\n")
+	f := &fakeFinder{printings: map[string]scryfall.Card{"pxln/46s": stamped}, searchErr: errors.New("boom")}
+	out, reps, err := Unstamp(t.Context(), f, nil, cards, nil)
+	if err != nil || len(reps) != 0 || out[0] != cards[0] {
+		t.Fatalf("search failure: out %v reps %v err %v", out, reps, err)
+	}
+	out, reps, err = Unstamp(t.Context(), errFinder{err: errors.New("down")}, nil, cards, nil)
+	if err != nil || len(reps) != 0 || out[0] != cards[0] {
+		t.Fatalf("lookup failure: out %v reps %v err %v", out, reps, err)
+	}
+}
+
+func TestUnstampStopAndCancel(t *testing.T) {
+	f := &fakeFinder{printings: map[string]scryfall.Card{}}
+	cards := list(t, "Sol Ring (LEA) 269\n")
+	stop := make(chan struct{})
+	close(stop)
+	if _, _, err := Unstamp(t.Context(), f, nil, cards, stop); !errors.Is(err, ErrStopped) {
+		t.Fatalf("err = %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, _, err := Unstamp(ctx, f, nil, cards, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestResolveUnstampsPinnedAndLookedUp(t *testing.T) {
+	f := &fakeFinder{
+		// The oldest pick is stamped and has no same-art alternative on its page.
+		cards: map[string]scryfall.Card{
+			"arcane adaptation": {Name: "Arcane Adaptation", Set: "pxln", CollectorNumber: "46s", PromoTypes: []string{"datestamped"}},
+		},
+		printings: map[string]scryfall.Card{
+			"pxln/46p": {Set: "pxln", CollectorNumber: "46p", PromoTypes: []string{"stamped"}},
+		},
+		replacements: map[string]scryfall.Card{
+			"pxln/46s": {Set: "xln", CollectorNumber: "46"},
+			"pxln/46p": {Set: "xln", CollectorNumber: "46"},
+		},
+	}
+	res, err := Resolve(t.Context(), f, nil, list(t, "Arcane Adaptation\n1 Arcane Adaptation (PXLN) 46p\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range res.Cards {
+		if c.GetSet() != "xln" || c.GetCollectorNumber() != "46" || c.GetNameFront() != "Arcane Adaptation" {
+			t.Fatalf("card %d = %v", i, c)
+		}
+	}
+	if len(f.lookups) != 1 || len(f.lookups[0]) != 1 {
+		t.Fatalf("only the pinned printing needs a lookup, got %v", f.lookups)
+	}
 }
 
 func (f *fakeFinder) OldestPrinting(_ context.Context, name string) (scryfall.Card, error) {
@@ -134,4 +263,12 @@ type errFinder struct{ err error }
 
 func (e errFinder) OldestPrinting(context.Context, string) (scryfall.Card, error) {
 	return scryfall.Card{}, e.err
+}
+
+func (e errFinder) Lookup(context.Context, []scryfall.Identifier) (scryfall.LookupResult, error) {
+	return scryfall.LookupResult{}, e.err
+}
+
+func (e errFinder) UnstampedPrinting(_ context.Context, c scryfall.Card) (scryfall.Card, bool, error) {
+	return c, false, e.err
 }

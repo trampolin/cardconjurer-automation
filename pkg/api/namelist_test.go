@@ -323,7 +323,7 @@ func TestCSVJobQuantityHeaderIsCSV(t *testing.T) {
 	e := newEnv(t, envOpts{})
 	csvText := "Quantity,Name,Edition code,Collector number\n1,Card A,7ed,1\n1,Card B,7ed,2\n"
 	v := e.startJobNL(text("project", "deck"), text("decklistText", csvText))
-	if v.DecklistFormat != "csv" || v.Resolving {
+	if v.DecklistFormat != "csv" {
 		t.Errorf("job = %+v", v)
 	}
 	e.waitDone(v.ID)
@@ -336,8 +336,8 @@ func TestCSVJobQuantityHeaderIsCSV(t *testing.T) {
 func TestCSVJobFormatFields(t *testing.T) {
 	e := newEnv(t, envOpts{})
 	v := e.startJobNL(text("project", "deck"), text("decklistText", deck2))
-	if v.DecklistFormat != "csv" || v.Resolving {
-		t.Errorf("job = %+v", v)
+	if v.DecklistFormat != "csv" || !v.Resolving {
+		t.Errorf("job = %+v (every job starts with the lookup phase)", v)
 	}
 	e.waitDone(v.ID)
 	if got := e.nlJob(v.ID); got.DecklistFormat != "csv" || got.Resolving || *got.Cards[0].Set != "7ed" {

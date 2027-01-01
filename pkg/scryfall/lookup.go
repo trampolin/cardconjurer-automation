@@ -115,6 +115,10 @@ type Source interface {
 	// OldestPrinting returns the oldest paper printing of the card with this
 	// front name (see Client.OldestPrinting); *NoPrintingError when unknown.
 	OldestPrinting(ctx context.Context, name string) (Card, error)
+	// UnstampedPrinting returns the oldest unstamped paper printing of a stamped
+	// card with the same front artwork (see Client.UnstampedPrinting); ok is false
+	// (and card returned unchanged) when there is none or the card is not stamped.
+	UnstampedPrinting(ctx context.Context, card Card) (Card, bool, error)
 }
 
 var _ Source = (*Client)(nil)
@@ -202,6 +206,16 @@ func (c *Client) readCard(k Identifier) (Card, time.Time, bool) {
 		c.logger.Debugw("outdated scryfall cache entry, refetching", "path", p)
 		return card, time.Time{}, true
 	}
+	if *probe.Version == previousCacheEntryVersion {
+		// Version 3 lacks promo_types only (counts as unstamped): served as a stale
+		// fallback, never as fresh.
+		var entry cacheEntry
+		if err := json.Unmarshal(data, &entry); err != nil || !matches(entry.Card) {
+			return corrupt()
+		}
+		c.logger.Debugw("outdated scryfall cache entry, refetching", "path", p)
+		return entry.Card, time.Time{}, true
+	}
 	if *probe.Version != cacheEntryVersion {
 		// Unknown (for example newer) format: never trusted, never served.
 		c.logger.Debugw("scryfall cache entry of another version, refetching", "path", p, "version", *probe.Version)
@@ -219,7 +233,12 @@ func (c *Client) readCard(k Identifier) (Card, time.Time, bool) {
 // lacks it. Bump it when Card gains a field that code relies on: older entries are then
 // refetched. Version 2: border_color. Version 3: oracle_id, illustration_id, set_name,
 // released_at and per-face oracle_id / illustration_id (card modal, printings search).
-const cacheEntryVersion = 3
+// Version 4: promo_types (stamped printings). Entries of previousCacheEntryVersion
+// are still served as stale fallbacks (backlog #83).
+const cacheEntryVersion = 4
+
+// previousCacheEntryVersion entries are expired but usable when a refetch fails.
+const previousCacheEntryVersion = 3
 
 // cacheEntry is the on-disk form of a cached card.
 type cacheEntry struct {

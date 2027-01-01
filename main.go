@@ -167,6 +167,23 @@ func resolveNameList(ctx context.Context, finder resolver.Finder, logger *zap.Su
 	return cards, failed, nil
 }
 
+// unstampCSVCards swaps the stamped printings of 4-column CSV rows (after the
+// cards filter) for their unstamped same-art printing, in memory only: the
+// input file is never rewritten. Each swap is logged. An error means stop or
+// cancel.
+func unstampCSVCards(ctx context.Context, finder resolver.Finder, logger *zap.SugaredLogger,
+	cards []common.CardInfo, stop <-chan struct{}) ([]common.CardInfo, error) {
+	out, reps, err := resolver.Unstamp(ctx, finder, logger, cards, stop)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range reps {
+		logger.Infof("using %s %s instead of stamped %s %s for %q; update the CSV to keep it",
+			r.New.GetSet(), r.New.GetCollectorNumber(), r.Old.GetSet(), r.Old.GetCollectorNumber(), r.Old.GetNameFront())
+	}
+	return out, nil
+}
+
 // resolvedCSVPath is <decklist dir>/<decklist stem>.csv.
 func resolvedCSVPath(decklistPath string) string {
 	base := filepath.Base(decklistPath)
@@ -375,6 +392,14 @@ func run() int {
 			}
 			sugar.Errorw("Could not resolve the name list", "error", err)
 			return report.ExitFailure
+		}
+	}
+
+	if format == decklist_parser.FormatCSV {
+		cardList, err = unstampCSVCards(ctx, sfClient, sugar, cardList, lookupStop)
+		if err != nil {
+			sugar.Warnw("Interrupted during the stamp check: nothing rendered, no XML order written", "error", err)
+			return report.ExitInterrupted
 		}
 	}
 

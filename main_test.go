@@ -31,6 +31,82 @@ func (m mapFinder) OldestPrinting(_ context.Context, name string) (scryfall.Card
 	return scryfall.Card{}, &scryfall.NoPrintingError{Name: name}
 }
 
+func (m mapFinder) Lookup(context.Context, []scryfall.Identifier) (scryfall.LookupResult, error) {
+	return scryfall.LookupResult{}, nil
+}
+
+func (m mapFinder) UnstampedPrinting(_ context.Context, c scryfall.Card) (scryfall.Card, bool, error) {
+	return c, false, nil
+}
+
+// stampFinder serves printings by "set/number" and replacements by the stamped
+// card's "set/number".
+type stampFinder struct {
+	mapFinder
+	printings    map[string]scryfall.Card
+	replacements map[string]scryfall.Card
+}
+
+func (s stampFinder) Lookup(_ context.Context, ids []scryfall.Identifier) (scryfall.LookupResult, error) {
+	res := scryfall.LookupResult{Cards: map[scryfall.Identifier]scryfall.Card{}}
+	for _, id := range ids {
+		k := id.Key()
+		if c, ok := s.printings[k.Set+"/"+k.CollectorNumber]; ok {
+			res.Cards[k] = c
+		}
+	}
+	return res, nil
+}
+
+func (s stampFinder) UnstampedPrinting(_ context.Context, c scryfall.Card) (scryfall.Card, bool, error) {
+	if r, ok := s.replacements[c.Set+"/"+c.CollectorNumber]; ok {
+		return r, true, nil
+	}
+	return c, false, nil
+}
+
+func TestUnstampCSVCards(t *testing.T) {
+	finder := stampFinder{
+		printings: map[string]scryfall.Card{
+			"pxln/46s": {Set: "pxln", CollectorNumber: "46s", PromoTypes: []string{"datestamped"}},
+			"lea/269":  {Set: "lea", CollectorNumber: "269"},
+		},
+		replacements: map[string]scryfall.Card{"pxln/46s": {Set: "xln", CollectorNumber: "46"}},
+	}
+	dir := t.TempDir()
+	deck := filepath.Join(dir, "deck.csv")
+	const content = "count,name,set,collector\n2,Arcane Adaptation,pxln,46s\n1,Sol Ring,lea,269\n"
+	if err := os.WriteFile(deck, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	all, _, err := mustParse(t, deck)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := unstampCSVCards(t.Context(), finder, zap.NewNop().Sugar(), all, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out[0].GetSet() != "xln" || out[0].GetCollectorNumber() != "46" || out[0].GetCount() != 2 || out[0].GetNameFront() != "Arcane Adaptation" {
+		t.Fatalf("row 0 = %v", out[0])
+	}
+	if out[1] != all[1] {
+		t.Fatalf("unstamped row must be untouched")
+	}
+	if all[0].GetSet() != "pxln" {
+		t.Fatalf("input cards must not change")
+	}
+	if got, _ := os.ReadFile(deck); string(got) != content {
+		t.Fatalf("input file changed: %q", got)
+	}
+
+	stop := make(chan struct{})
+	close(stop)
+	if _, err := unstampCSVCards(t.Context(), finder, zap.NewNop().Sugar(), all, stop); !errors.Is(err, resolver.ErrStopped) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 func TestResolveNameList(t *testing.T) {
 	finder := mapFinder{
 		"sol ring":     {Name: "Sol Ring", Set: "lea", CollectorNumber: "269"},

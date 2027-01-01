@@ -20,9 +20,11 @@ import (
 // before the lookup finished.
 var ErrStopped = errors.New("lookup stopped")
 
-// Finder is what Resolve needs from Scryfall; scryfall.Source implements it.
+// Finder is what Resolve and Unstamp need from Scryfall; scryfall.Source implements it.
 type Finder interface {
 	OldestPrinting(ctx context.Context, name string) (scryfall.Card, error)
+	Lookup(ctx context.Context, ids []scryfall.Identifier) (scryfall.LookupResult, error)
+	UnstampedPrinting(ctx context.Context, card scryfall.Card) (scryfall.Card, bool, error)
 }
 
 // Result is the outcome of a complete lookup. Both slices are parallel to the
@@ -56,6 +58,7 @@ func Resolve(ctx context.Context, f Finder, logger *zap.SugaredLogger, cards []c
 		err  error
 	}
 	memo := make(map[string]outcome)
+	known := make(map[scryfall.Identifier]scryfall.Card)
 	res := Result{Cards: make([]common.CardInfo, len(cards)), Errs: make([]error, len(cards))}
 
 	for i, c := range cards {
@@ -94,7 +97,13 @@ func Resolve(ctx context.Context, f Finder, logger *zap.SugaredLogger, cards []c
 			resolved.Line = src.Line
 		}
 		res.Cards[i] = resolved
+		known[scryfall.Identifier{Set: o.card.Set, CollectorNumber: o.card.CollectorNumber}.Key()] = o.card
 	}
+	cards2, _, err := unstamp(ctx, f, logger, res.Cards, stop, known)
+	if err != nil {
+		return Result{}, err
+	}
+	res.Cards = cards2
 	return res, nil
 }
 

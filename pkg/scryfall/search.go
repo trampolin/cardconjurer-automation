@@ -43,6 +43,9 @@ func (c *Client) readSearch(oracleID string) ([]Card, time.Time, bool) {
 		c.logger.Warnw("corrupt scryfall search cache entry, refetching", "path", p)
 		return nil, time.Time{}, false
 	}
+	if entry.Version == previousCacheEntryVersion {
+		return entry.Cards, time.Time{}, true
+	}
 	if entry.Version != cacheEntryVersion {
 		c.logger.Debugw("scryfall search cache entry of another version, refetching", "path", p, "version", entry.Version)
 		return nil, time.Time{}, false

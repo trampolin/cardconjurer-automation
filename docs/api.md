@@ -20,6 +20,7 @@ in the same change.
 | Name-list decklists (2027-01-01) | The decklist (text or upload) may also be a plain list of card names, one per line, optional count (`4 Forest`, `4x Forest`, `Sol Ring`), optional pinned printing (`1 Sol Ring (C21) 263`), comments and section headers. The format is detected automatically. Lines without a pinned printing get the **oldest paper printing** (details in "Decklist formats" below). The lookup runs inside the job (RUN returns at once); unknown names fail only their own card. |
 | Open a project (2027-01-01) | The form page `/` has an "Open project" dropdown listing the project folders that have a `<name>/<name>.csv`, newest first. Selecting one opens its card grid at once: the server starts a job on that CSV with Skip existing forced on, so cards already on disk show up as done right away, missing cards are rendered and the XML order is rewritten. The card modal (versions, artwork) works as after any run. |
 | Project settings (2027-01-01) | Each web run saves its render options (dark text on white, modern tap, bottom text, workers) in `<project>/settings.json`; opening a project uses them. Projects without the file (older runs, CLI runs) open with the defaults. |
+| Stamped printings (user, 2027-01-01) | Printings with a date stamp (prerelease/release promos) or a promo-pack planeswalker stamp show the stamp in the art, so they are avoided everywhere: a stamped printing is replaced by the oldest unstamped paper printing of the same card with the **same artwork**, if one exists. This applies to explicitly named printings too (CSV rows, `(SET) 123` pins, a version chosen in the card modal) and changes the row in the project CSV. Details in "Stamped printings" below. |
 | Custom artwork in the modal (2027-01-01) | Per face: upload a PNG or JPEG (saved as `artworks/<face name>.png`, the file the pipeline looks for) or clear the existing custom artwork; both re-render the card. Custom artwork keeps winning over Scryfall art, so choosing a version on a card with custom artwork changes printing data (artist, flavor) but not the art; the modal says so (orchestrator assumption, not asked). |
 
 ## Server
@@ -165,13 +166,62 @@ One card per line. Per line (after trimming):
   that set and collector number.
 - Examples (verified 2027-01-01): `sol ring` -> Sol Ring lea 269; `forest` -> Forest
   lea 294; `fire` or `Fire // Ice` -> Fire // Ice apc 128.
+- If the chosen printing is stamped (see "Stamped printings"), the oldest unstamped
+  printing on the same result page with the same front illustration is taken instead
+  (no extra request); if the page has none, the general stamp check below still runs.
+
+### Stamped printings
+
+A printing is **stamped** when its Scryfall `promo_types` contains `datestamped`
+(prerelease/release date in the art) or `stamped` (promo-pack planeswalker symbol in
+the art). Example: Arcane Adaptation pxln 46s (datestamped) and pxln 46p (stamped)
+share the artwork of xln 46.
+
+- **Replacement:** the oldest printing (same order as "Oldest printing") from one
+  Scryfall search (search class, 2/s): `GET /cards/search` with
+  `q=oracleid:<oracle_id> illustrationid:<front illustration_id> game:paper -is:datestamped -is:stamped -is:oversized -border:gold -st:memorabilia`,
+  `unique=prints`, `order=released`, `dir=asc`, first page only. `oracle_id` and the
+  illustration are the front face's for double-faced cards (verified 2027-01-01:
+  Archangel Avacyn psoi 5s -> soi 5; Arcane Adaptation pxln 46s -> xln 46). Results
+  that are stamped or have another front illustration are ignored. A 404 or no
+  usable result means there is no replacement: the stamped printing stays. Results
+  (including "none") are cached on disk per illustration, 7 days, stale on failure.
+- **Which rows:** every row with a printing, whatever its source: 4-column CSV rows,
+  pinned name-list rows, looked-up name-list rows, and the version chosen in the
+  card modal (`PUT .../printing`). A printing without an illustration id or oracle id
+  is left alone.
+- **When:** before rendering, in the lookup phase of the job (web) or before the
+  pipeline starts (CLI). Stamped rows are found with the normal cached batch lookup
+  (`/cards/collection`), so unstamped decks cost no search.
+- **The replaced row** keeps its count and the name as written; only set and
+  collector number change, so the PNG file name and the XML follow the new printing.
+- **Failures never fail a card here:** if the batch lookup or the replacement search
+  fails (network, 429, 5xx), the row keeps its printing, a warning is logged, and the
+  normal rendering lookup reports any error as before.
+- **Files:**
+  - API, CSV job (`POST /api/jobs` with a CSV, and `POST /api/projects/{name}/open`):
+    after the check, each replaced row of `<project>/<project>.csv` gets the new set
+    and collector number (same row rewrite as `PUT .../printing`: other rows, header
+    and values kept, quoting may be normalized; written once, atomically). A row the
+    file no longer holds, or every row when the file cannot be read or written, is
+    not replaced: the job keeps the stamped printing for that card (warning logged),
+    so the job and the CSV always agree and later card edits find their row.
+  - API and CLI, name list: the resolved CSV (see "Resolved CSV") holds the
+    replacements.
+  - CLI, 4-column CSV input: the input file is never rewritten. The replacement is
+    used for this run only and logged at info level (`using <set> <number> instead of
+    stamped <set> <number> for "<name>"; update the CSV to keep it`); each run repeats
+    the (cached) check. Only the rows left after `--cards-filter` are checked.
+- An older PNG of the stamped printing in `cards/` (from a run before this rule) is
+  not removed; it is no longer referenced by the XML.
 
 ### Resolved CSV
 
 After the lookup a normal 4-column CSV is written with header
 `count,name,set,collector` and one row per card row of the list, in list order:
 looked-up rows with Scryfall's name and the found printing, pinned rows as written
-(they are checked by the normal lookup during rendering, like CSV rows). Rows whose
+(they are checked by the normal lookup during rendering, like CSV rows); in both,
+a stamped printing is already replaced (see "Stamped printings"). Rows whose
 name was not found are left out (the CLI logs a warning per left-out line). Later runs
 and card edits use it like any CSV.
 
@@ -231,9 +281,11 @@ and card edits use it like any CSV.
   separate failed state: per-card failures are in `cards`, an XML write error in
   `xml.error`.
 - `decklistFormat`: `csv` or `names` (name list, see "Decklist formats").
-- `resolving`: true while the printings of a name list are being looked up on
-  Scryfall (state `running` or `stopping`); rendering starts after that. Always false
-  for `csv` jobs and once the job is `done`.
+- `resolving`: true while the printings are being looked up on Scryfall before
+  rendering (state `running` or `stopping`): for a name list the oldest-printing
+  lookup plus the stamp check, for a CSV job the stamp check only (see "Stamped
+  printings"; usually short, one cached batch lookup). Rendering starts after that.
+  False once the job is `done`.
 - `options.bottomText`: the effective text; `null` means the bottom line is omitted.
 - `options.cardback`: file name of the cardback in the project folder that is used for
   the XML order, or `null` for none (see `POST /api/jobs`).
@@ -469,7 +521,8 @@ The job is then started like a `POST /api/jobs` CSV job for that project, with:
 - `decklistFormat` `csv`.
 
 Nothing is written before the job starts: the CSV, `settings.json`, the `.txt` and
-the cardback stay as they are. The job renders missing cards (cards whose PNG exists
+the cardback stay as they are. Inside the job, the stamp check (see "Stamped
+printings") may rewrite rows of the CSV. The job renders missing cards (cards whose PNG exists
 are `skipped` after the usual cached Scryfall lookup) and rewrites the XML order. The
 new job becomes the newest job of the project (older jobs of it get `job_outdated`
 on card edits).
@@ -511,7 +564,9 @@ filter) before anything is written to disk. Then create `<projects-dir>/<project
 or `<project>.txt` (a name list, bytes as received; `<project>.csv` follows after the
 lookup, see "Resolved CSV"), write `settings.json` (see "Project settings file"),
 handle the cardback, start the job and return. The
-Scryfall lookup of a name list runs inside the job, never in this request.
+Scryfall lookup of a name list and the stamp check of every job (see "Stamped
+printings", which may rewrite rows of `<project>.csv`) run inside the job, never in
+this request.
 
 Cardback: an uploaded file is saved as `cardback.png` or `cardback.jpg` (by sniffed
 type) in the project folder, and the other of the two is removed if present. Without
@@ -534,15 +589,15 @@ Server-Sent Events (`Content-Type: text/event-stream`, `Cache-Control: no-cache`
 | Event | `data` | When |
 |---|---|---|
 | `snapshot` | `Job` | First event on every connection (reconnects resync from it) |
-| `resolved` | `Job` | Name-list jobs only, once, when the lookup of the printings finished (`resolving` false, looked-up cards have `set` / `collectorNumber` and Scryfall's name, not-found cards are `failed`). Not sent when the job was stopped during the lookup |
+| `resolved` | `Job` | Every job, once, when the lookup of the printings finished (`resolving` false; looked-up cards have `set` / `collectorNumber` and Scryfall's name, not-found cards are `failed`, replaced stamped printings have their new `set` / `collectorNumber`). Not sent when the job was stopped during the lookup |
 | `card` | `{ "card": CardResult, "summary": Summary, "state": "running" }` | Each time a card gets its final status; `state` is the job state at that moment |
 | `done` | `Job` | Once, when the job is finished (after the XML step). The server closes the stream after it |
 
 - `data` is single-line JSON. Events carry no `id:` field; `Last-Event-ID` is ignored.
 - Cards that fail in the lookup get no `card` event; the `resolved` `Job` carries them.
 - A stop (or server shutdown) during the lookup ends it: every card that has no final
-  status yet becomes `not_processed`, nothing is rendered, no CSV and no XML are
-  written, then `done` follows.
+  status yet becomes `not_processed`, nothing is rendered, no resolved CSV is written
+  and no CSV row is rewritten, no XML is written, then `done` follows.
 - Connecting to a finished job yields `snapshot` then `done` immediately, then the
   stream closes.
 - A comment line `: ping` is sent every 15 s while the job runs.
@@ -623,7 +678,8 @@ logged). The `oracle_id` comes from the card's current printing (top-level, or
 `card_faces[0].oracle_id` if Scryfall has none at the top level). Uses the
 search-class rate limit (2/s) and the on-disk cache like card JSON (7 days); a
 Scryfall 404 (no results) gives an empty list. 502 `scryfall_unavailable` when
-Scryfall fails.
+Scryfall fails. The tiles are Scryfall's choice per artwork (it prefers the unstamped
+set printing; stamped ones are replaced only when chosen, see `PUT .../printing`).
 
 ### `PUT /api/jobs/{id}/cards/{index}/printing`
 
@@ -635,7 +691,10 @@ Switches the card to another printing. JSON body:
 
 The printing is looked up (same cached batch lookup as a run); it must exist and
 have the same `oracle_id` as the current printing (else 400 `invalid_printing`).
-Choosing the current printing re-renders it (no error). Then, in this order:
+If it is stamped, it is replaced by its unstamped same-art printing (see "Stamped
+printings") and everything below uses the replacement; if the replacement search
+fails, the chosen printing is used (warning logged). Choosing the current printing
+re-renders it (no error). Then, in this order:
 
 1. Render the card from the new printing into memory (custom artwork still wins,
    as in a run). On failure: 500 `render_failed`, nothing changed.
@@ -649,7 +708,9 @@ Choosing the current printing re-renders it (no error). Then, in this order:
    refers to them.
 5. Rewrite the XML order (see "Card edits").
 
-200 with the `Job` (`cards[index].set` / `collectorNumber` updated).
+200 with the `Job` (`cards[index].set` / `collectorNumber` updated to the printing
+actually used, which differs from the request body when a stamped printing was
+replaced).
 
 ## Frontend routes
 

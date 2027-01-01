@@ -71,9 +71,11 @@ code goes under `features/`. File naming follows the Angular 20 style already in
 - Job progress: `EventSource` on the SSE endpoint defined in `docs/api.md`, wrapped
   in a service that exposes a signal or Observable. Close the `EventSource` on
   completion, error and destroy (`DestroyRef`). The stream also sends `resolved`
-  (full `Job`) once after the printing lookup of a name-list job; the page replaces
-  its job with it like `snapshot`. While `Job.resolving` is true the job page shows
-  "Looking up printings on Scryfall…" and an indeterminate progress bar;
+  (full `Job`) once after the lookup phase of every job (oldest-printing lookup of a
+  name list and/or the stamp check, which may change `set` / `collectorNumber` of
+  CSV rows too); the page replaces its job with it like `snapshot`. While
+  `Job.resolving` is true (at the start of every job, CSV jobs included) the job page
+  shows "Looking up printings on Scryfall…" and an indeterminate progress bar;
   `CardResult.set` / `collectorNumber` may be `null` until then (never render "null").
 - Rendered card previews: rendered PNGs are 1644 x 2244 with black bleed; show them
   scaled down (`loading="lazy"`, fixed aspect ratio 2.74 / 3.74), optionally cropped

@@ -230,6 +230,7 @@ func (a *Api) handleOpenProject(w http.ResponseWriter, r *http.Request) {
 	req := &jobRequest{
 		project: name,
 		cards:   cards,
+		all:     cards,
 		rows:    decklist_parser.RowIndexes(cards, cards),
 		format:  format,
 	}

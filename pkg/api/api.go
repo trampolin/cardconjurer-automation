@@ -81,6 +81,9 @@ type Api struct {
 	// beforeOpenLock is a test hook called by the open handler after its quick
 	// checks and before it takes mu.
 	beforeOpenLock func()
+	// beforeStampRewrite is a test hook called by a CSV job after the stamp
+	// check and before the last stop check and the CSV rewrite.
+	beforeStampRewrite func(j *job)
 
 	thumbs *thumbCache
 }
