@@ -36,6 +36,41 @@ describe('ApiService', () => {
     expect(got).toEqual({ workers: 8, maxWorkers: 64, bottomText: 'b' });
   });
 
+  it('lists projects and unwraps them in server order', () => {
+    let got: unknown;
+    api.listProjects().subscribe((p) => (got = p));
+    const req = http.expectOne('/api/projects');
+    expect(req.request.method).toBe('GET');
+    const projects = [
+      { name: 'b', modifiedAt: '2027-01-02T00:00:00Z' },
+      { name: 'a', modifiedAt: '2027-01-01T00:00:00Z' },
+    ];
+    req.flush({ projects });
+    expect(got).toEqual(projects);
+  });
+
+  it('opens a project with an encoded name and no body', () => {
+    let got: unknown;
+    api.openProject('My Deck/é').subscribe((j) => (got = j));
+    const req = http.expectOne('/api/projects/My%20Deck%2F%C3%A9/open');
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toBeNull();
+    const job = makeJob({ id: 'p1' });
+    req.flush(job, { status: 202, statusText: 'Accepted' });
+    expect(got).toEqual(job);
+  });
+
+  it('maps an open error', () => {
+    let err: ApiError | undefined;
+    api.openProject('x').subscribe({ error: (e: ApiError) => (err = e) });
+    http.expectOne('/api/projects/x/open').flush(
+      { error: { code: 'job_running', message: 'busy', jobId: 'j1' } },
+      { status: 409, statusText: 'Conflict' },
+    );
+    expect(err?.code).toBe('job_running');
+    expect(err?.jobId).toBe('j1');
+  });
+
   it('posts text decklist as multipart with string booleans and empty bottomText', () => {
     api.createJob(base).subscribe();
     const req = http.expectOne('/api/jobs');

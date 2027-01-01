@@ -78,6 +78,10 @@ type Api struct {
 	editing bool            // a card edit is in progress
 	latest  map[string]*job // newest job per project
 
+	// beforeOpenLock is a test hook called by the open handler after its quick
+	// checks and before it takes mu.
+	beforeOpenLock func()
+
 	thumbs *thumbCache
 }
 
@@ -157,6 +161,8 @@ func (a *Api) Handler() http.Handler {
 	r := chi.NewRouter()
 	r.Get("/api/defaults", a.handleDefaults)
 	r.Post("/api/jobs", a.handleCreateJob)
+	r.Get("/api/projects", a.handleListProjects)
+	r.Post("/api/projects/{name}/open", a.handleOpenProject)
 	r.Get("/api/jobs/{id}", a.handleGetJob)
 	r.Get("/api/jobs/{id}/events", a.handleEvents)
 	r.Post("/api/jobs/{id}/stop", a.handleStop)

@@ -18,6 +18,8 @@ in the same change.
 | Card modal (2027-01-01) | Clicking a tile with an image opens a modal dialog with the full-size rendered card; double-faced cards show front and back side by side. Previous / Next buttons and the Left / Right arrow keys move through the cards that have an image, in decklist order (no wrap-around). The modal has: a versions grid with one tile per distinct artwork of the card on Scryfall (paper printings only, the full Scryfall card image per tile with set, collector number, year and artist), and per face an upload of custom artwork and a Clear button. |
 | Choosing a version (2027-01-01) | Switches the printing: the row's set and collector number become the chosen printing, so art, artist and flavor text come from it. The card is re-rendered, the row in `<project>.csv` is updated, the PNG gets its new file name (the old one is removed) and the XML order is rewritten, so a later run keeps the choice. |
 | Name-list decklists (2027-01-01) | The decklist (text or upload) may also be a plain list of card names, one per line, optional count (`4 Forest`, `4x Forest`, `Sol Ring`), optional pinned printing (`1 Sol Ring (C21) 263`), comments and section headers. The format is detected automatically. Lines without a pinned printing get the **oldest paper printing** (details in "Decklist formats" below). The lookup runs inside the job (RUN returns at once); unknown names fail only their own card. |
+| Open a project (2027-01-01) | The form page `/` has an "Open project" dropdown listing the project folders that have a `<name>/<name>.csv`, newest first. Selecting one opens its card grid at once: the server starts a job on that CSV with Skip existing forced on, so cards already on disk show up as done right away, missing cards are rendered and the XML order is rewritten. The card modal (versions, artwork) works as after any run. |
+| Project settings (2027-01-01) | Each web run saves its render options (dark text on white, modern tap, bottom text, workers) in `<project>/settings.json`; opening a project uses them. Projects without the file (older runs, CLI runs) open with the defaults. |
 | Custom artwork in the modal (2027-01-01) | Per face: upload a PNG or JPEG (saved as `artworks/<face name>.png`, the file the pipeline looks for) or clear the existing custom artwork; both re-render the card. Custom artwork keeps winning over Scryfall art, so choosing a version on a card with custom artwork changes printing data (artist, flavor) but not the art; the modal says so (orchestrator assumption, not asked). |
 
 ## Server
@@ -69,16 +71,16 @@ body:
 |---|---|---|
 | `invalid_request` | 400 | Malformed multipart body, unknown content type, both or neither of `decklist` / `decklistText` |
 | `invalid_project` | 400 | `project` missing, or has no letters or digits |
-| `invalid_decklist` | 400 | CSV or name list does not parse (message carries the line number), or it has no card rows |
+| `invalid_decklist` | 400 | CSV or name list does not parse (message carries the line number), or it has no card rows; also the `<project>.csv` of a project being opened |
 | `invalid_option` | 400 | `workers` not an integer in 1..64, a boolean field not `true`/`false`, cards filter matches no card |
 | `invalid_cardback` | 400 | Cardback is not a PNG or JPEG (sniffed from the content, not the file name) |
 | `invalid_artwork` | 400 | Uploaded artwork is missing, or not a PNG or JPEG (sniffed), cannot be decoded, is above 100 megapixels, or the face name cannot be a file name (`/`, `\`, NUL, `.`, `..`, longer than 251 bytes) |
 | `invalid_printing` | 400 | Body of `PUT .../printing` malformed, printing unknown to Scryfall, or a printing of a different card (other `oracle_id`) |
 | `payload_too_large` | 413 | Request body above 25 MiB, decklist above 1 MiB, cardback or artwork above 20 MiB |
-| `not_found` | 404 | Unknown job id, card index, face index, or a resource that does not exist (yet) |
-| `job_running` | 409 | `POST /api/jobs` while another job is running or stopping, or a card edit while any job is running or stopping; `jobId` is that job's id |
+| `not_found` | 404 | Unknown job id, card index, face index, project that cannot be opened, or a resource that does not exist (yet) |
+| `job_running` | 409 | `POST /api/jobs` or `POST /api/projects/{name}/open` while another job is running or stopping, or a card edit while any job is running or stopping; `jobId` is that job's id |
 | `job_not_running` | 409 | `POST /api/jobs/{id}/stop` on a finished job |
-| `busy` | 409 | Another card edit is in progress (card edits and `POST /api/jobs` wait for nothing, they fail fast) |
+| `busy` | 409 | Another card edit is in progress (card edits, `POST /api/jobs` and `POST /api/projects/{name}/open` wait for nothing, they fail fast) |
 | `job_outdated` | 409 | Card edit on a job that is not the newest job of its project in this server process (a later run rewrote the CSV) |
 | `render_failed` | 500 | A card edit could not render the card; message is the render error. Nothing was changed except a saved or cleared artwork file |
 | `scryfall_unavailable` | 502 | A Scryfall request failed (network, 429 after retries, 5xx): the search of `GET .../printings`, or the lookup of the current or new printing in `GET .../artwork`, the artwork edits and `PUT .../printing`; also when the cached printing has no `oracle_id` (old cache entry served stale) |
@@ -353,6 +355,38 @@ One printing per distinct artwork, as listed by `GET .../printings`:
 - `current`: true for the printing(s) whose front illustration (`illustration_id`)
   equals that of the card's current printing.
 
+### Project
+
+One openable project folder, as listed by `GET /api/projects`:
+
+```json
+{ "name": "my_deck", "modifiedAt": "2027-01-01T10:00:00Z" }
+```
+
+- `name`: the folder name, which is also the sanitized project name.
+- `modifiedAt`: the latest modification time of `<name>/<name>.csv` and
+  `<name>/<name>.xml` (the XML only if it exists), RFC 3339 in UTC.
+
+## Project settings file
+
+`<projects-dir>/<project>/settings.json`, written by `POST /api/jobs` and read by
+`POST /api/projects/{name}/open`. Not read or written by the CLI.
+
+```json
+{ "darkTextOnWhite": false, "modernTap": false, "bottomText": "Proxy - not for sale", "workers": 8 }
+```
+
+- The values of the run that wrote it, with the meaning of `Job.options`:
+  `bottomText` is the effective text or `null` for no bottom line. Skip existing,
+  the cards filter and the cardback are not saved (opening forces Skip existing on,
+  uses no filter, and reuses the cardback file in the folder).
+- Reading is lenient: a missing file means all defaults (`Defaults`, bottom text
+  `render.DefaultBottomLine`); a file that cannot be read or parsed means all
+  defaults plus a logged warning; a missing key means the default of that key;
+  `workers` outside 1..64 means `Defaults.workers`. It never fails the request.
+- Written atomically, pretty-printed with a trailing newline; unknown keys are not
+  kept.
+
 ## Card edits
 
 Changing a card after its job finished: choosing another printing, uploading or
@@ -369,7 +403,7 @@ Preconditions, checked in this order before anything is changed:
 3. The job is the newest job of its project in this server process (409
    `job_outdated`).
 4. No other card edit is in progress (409 `busy`). While an edit runs,
-   `POST /api/jobs` also returns 409 `busy`.
+   `POST /api/jobs` and `POST /api/projects/{name}/open` also return 409 `busy`.
 
 For `PUT .../artwork/{face}` the upload is read and checked right after step 1, so a
 bad upload (400 `invalid_artwork`, 413) wins over the 409s and a slow upload does not
@@ -395,6 +429,53 @@ stays removed).
 ### `GET /api/defaults`
 
 200 with `Defaults`. Used to prefill the form.
+
+### `GET /api/projects`
+
+200 with `{ "projects": [ Project, ... ] }`, sorted by `modifiedAt` descending, ties
+by `name` ascending. Lists every directory directly in `--projects-dir` (symlinks are
+not followed) whose name
+
+- equals its own sanitized form (`common.SanitizeProjectName(name) == name` and
+  `common.IsFallbackProjectName(name)` is false), so the name can be used in the URL
+  below and points at the same folder, and
+- contains a regular file `<name>.csv`.
+
+Everything else (files, hidden or unsanitized folder names, folders without the CSV,
+e.g. a name list stopped during its lookup) is left out silently. A missing
+projects directory gives an empty list. Allowed while a job runs. No Scryfall call,
+no file is written.
+
+### `POST /api/projects/{name}/open`
+
+Opens an existing project by starting a job on its CSV. No request body (any body is
+ignored). `{name}` must be a project that `GET /api/projects` would list, else 404
+`not_found` (the name is never sanitized or used as a path before that check).
+
+Checks, in this order: busy (409 `job_running` / `busy`, 500 `internal` while
+shutting down, exactly as `POST /api/jobs`), project exists (404), then
+`<name>/<name>.csv` is read (404 if it vanished in the meantime; at most 1 MiB, else
+413 `payload_too_large`) and parsed
+with the CSV rules (name lists are not accepted here: `ParseAuto` detecting a name
+list or any parse error gives 400 `invalid_decklist`, as does a CSV without card
+rows).
+
+The job is then started like a `POST /api/jobs` CSV job for that project, with:
+
+- options from `settings.json` (see "Project settings file"), `skipExisting` forced
+  to `true`, `cardsFilter` `""` (all rows);
+- the cardback: an existing `cardback.png` (preferred) or `cardback.jpg` in the
+  folder, else none;
+- `decklistFormat` `csv`.
+
+Nothing is written before the job starts: the CSV, `settings.json`, the `.txt` and
+the cardback stay as they are. The job renders missing cards (cards whose PNG exists
+are `skipped` after the usual cached Scryfall lookup) and rewrites the XML order. The
+new job becomes the newest job of the project (older jobs of it get `job_outdated`
+on card edits).
+
+Responses: 202 with the new `Job` and a `Location: /api/jobs/{id}` header; 400 / 404
+/ 409 / 413 / 500 with the error shape.
 
 ### `POST /api/jobs`
 
@@ -428,7 +509,8 @@ Order of work: validate everything (including parsing the decklist and applying 
 filter) before anything is written to disk. Then create `<projects-dir>/<project>/`,
 `artworks/` and `cards/`, write `<project>.csv` (a CSV decklist, bytes as received)
 or `<project>.txt` (a name list, bytes as received; `<project>.csv` follows after the
-lookup, see "Resolved CSV"), handle the cardback, start the job and return. The
+lookup, see "Resolved CSV"), write `settings.json` (see "Project settings file"),
+handle the cardback, start the job and return. The
 Scryfall lookup of a name list runs inside the job, never in this request.
 
 Cardback: an uploaded file is saved as `cardback.png` or `cardback.jpg` (by sniffed
@@ -573,7 +655,7 @@ Choosing the current printing re-renders it (no error). Then, in this order:
 
 | Route | Page |
 |---|---|
-| `/` | Form (new run). On 202, navigate to `/jobs/{id}`. On `job_running`, show the message with a link to `/jobs/{jobId}`. The decklist field is labeled "Decklist" (not "Decklist (CSV)"), with a hint that it takes a CSV (`count,name,set,collector`) or one card per line (`4 Forest`, `Sol Ring`, `1 Sol Ring (C21) 263`; cards without set and number get their oldest printing). The upload accepts `.csv` and `.txt` |
+| `/` | Above the form: an "Open project" section with a Material select labeled "Open project" listing `GET /api/projects` (option text: the name, plus the `modifiedAt` date as secondary text). Selecting a project calls `POST /api/projects/{name}/open` at once (no extra button; the select is disabled with a spinner while the request is in flight) and on 202 navigates to `/jobs/{id}`; errors are shown in the section (on `job_running` with the link to `/jobs/{jobId}`, like the form) and the selection is reset. An empty list shows the disabled select with the hint "No projects yet"; a failed list load shows an error with a Retry button and does not block the form. Then the form (new run). On 202, navigate to `/jobs/{id}`. On `job_running`, show the message with a link to `/jobs/{jobId}`. The decklist field is labeled "Decklist" (not "Decklist (CSV)"), with a hint that it takes a CSV (`count,name,set,collector`) or one card per line (`4 Forest`, `Sol Ring`, `1 Sol Ring (C21) 263`; cards without set and number get their oldest printing). The upload accepts `.csv` and `.txt` |
 | `/jobs/:id` | Always: the live card grid with one tile per `Job.cards` entry in decklist order (see "Live grid" above); tiles with an `imageUrl` open the card modal on click (see "Card modal" below); tiles with a `backThumbnailUrl` have a flip button (see "Double-faced cards" above). While `running`/`stopping`: progress bar (`total - pending` of `total`) and Stop button above the grid; while `resolving` additionally the text "Looking up printings on Scryfall…", and the progress bar is indeterminate. Pending tiles whose `set` is `null` show only the name (no set and number). When `done`: summary counts, Download XML button (if `xml.url`), XML error if any, link back to `/` for a new run, above the grid |
 
 ### Card modal (job page)

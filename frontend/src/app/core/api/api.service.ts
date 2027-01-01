@@ -10,6 +10,8 @@ import {
   CreateJobRequest,
   Defaults,
   Job,
+  Project,
+  ProjectsResponse,
 } from './api.models';
 
 /** The contract's error shape, mapped once here. */
@@ -64,6 +66,20 @@ export class ApiService {
       form.append('cardback', req.cardback, req.cardback.name);
     }
     return this.http.post<Job>('/api/jobs', form).pipe(this.mapErrors());
+  }
+
+  /** Project folders, newest first (server order). */
+  listProjects(): Observable<Project[]> {
+    return this.http.get<ProjectsResponse>('/api/projects').pipe(
+      map((r) => r.projects),
+      this.mapErrors(),
+    );
+  }
+
+  openProject(name: string): Observable<Job> {
+    return this.http
+      .post<Job>(`/api/projects/${encodeURIComponent(name)}/open`, null)
+      .pipe(this.mapErrors());
   }
 
   getJob(id: string): Observable<Job> {

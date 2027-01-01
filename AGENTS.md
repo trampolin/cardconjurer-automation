@@ -23,8 +23,8 @@ removed in phase 3 (`docs/design-renderer.md`).
 | `pkg/runner` | Shared run wiring for CLI and API: cards filter, pipeline, result callback, MPC XML, summary |
 | `pkg/report` | Result statuses, run summary, exit code |
 | `pkg/mpc` | Builds the MPC Autofill XML order from rendered cards |
-| `pkg/api` | HTTP API for the web UI (`go run . serve`): jobs, SSE progress, images, thumbnails, XML, SPA serving, card edits after a run (printings list, printing switch, custom artwork upload/clear; `edit.go`); contract in `docs/api.md` |
-| `frontend/` | Angular 20 + Angular Material web UI: form page `/`, job page `/jobs/:id` with the card modal (`features/job/card-dialog`) |
+| `pkg/api` | HTTP API for the web UI (`go run . serve`): jobs, SSE progress, images, thumbnails, XML, SPA serving, card edits after a run (printings list, printing switch, custom artwork upload/clear; `edit.go`), project list and reopening a project with its saved `settings.json`; contract in `docs/api.md` |
+| `frontend/` | Angular 20 + Angular Material web UI: form page `/` (with the "Open project" dropdown), job page `/jobs/:id` with the card modal (`features/job/card-dialog`) |
 | `deploy/` | Container setup: `Dockerfile` (node -> Go -> distroless), `Dockerfile.dockerignore`, `compose.yaml`, `README.md` |
 | `Makefile` | `make start` / `make stop` / `make logs` / `make build` for the container |
 | `projects/` | Local user data (CSV, artworks, rendered cards). Gitignored, never commit, never delete |

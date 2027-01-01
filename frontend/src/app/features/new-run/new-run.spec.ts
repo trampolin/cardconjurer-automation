@@ -1,6 +1,8 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { MatSelectHarness } from '@angular/material/select/testing';
 import { Router, provideRouter } from '@angular/router';
 import { makeJob } from '../../core/api/testing';
 import { NewRun } from './new-run';
@@ -34,6 +36,16 @@ describe('NewRun', () => {
     fixture.detectChanges();
   }
 
+  const PROJECTS = [
+    { name: 'zeta', modifiedAt: '2027-01-02T10:00:00Z' },
+    { name: 'alpha', modifiedAt: '2026-12-01T10:00:00Z' },
+  ];
+
+  function flushProjects(projects = PROJECTS): void {
+    http.expectOne('/api/projects').flush({ projects });
+    fixture.detectChanges();
+  }
+
   const runButton = () => q<HTMLButtonElement>('run')!;
 
   beforeEach(() => {
@@ -47,12 +59,14 @@ describe('NewRun', () => {
     el = fixture.nativeElement;
     fixture.detectChanges();
     flushDefaults();
+    flushProjects();
   });
   afterEach(() => http.verify());
 
   it('keeps the default bottom text when the defaults request fails', () => {
     const fx = TestBed.createComponent(NewRun);
     fx.detectChanges();
+    http.expectOne('/api/projects').flush({ projects: [] });
     http.expectOne('/api/defaults').flush(
       { error: { code: 'internal', message: 'boom', jobId: null } },
       { status: 500, statusText: 'Server Error' },
@@ -80,7 +94,7 @@ describe('NewRun', () => {
   });
 
   it('labels the decklist field, hints both formats and accepts .csv and .txt', () => {
-    expect(el.querySelector('mat-label')?.textContent).toContain('Project name');
+    expect(el.querySelector('form mat-label')?.textContent).toContain('Project name');
     expect(el.textContent).toContain('Decklist');
     expect(el.textContent).not.toContain('Decklist (CSV)');
     expect(el.textContent).toContain('oldest printing');
@@ -155,5 +169,130 @@ describe('NewRun', () => {
     expect(q('error')?.textContent).toContain('Another job is running');
     expect(q<HTMLAnchorElement>('running-link')!.getAttribute('href')).toBe('/jobs/j7');
     expect(runButton().disabled).toBeFalse();
+  });
+
+  describe('open project', () => {
+    const select = () => TestbedHarnessEnvironment.loader(fixture).getHarness(MatSelectHarness);
+
+    function fresh(): void {
+      fixture = TestBed.createComponent(NewRun);
+      el = fixture.nativeElement;
+      fixture.detectChanges();
+      http.expectOne('/api/defaults').flush({ workers: 4, maxWorkers: 8, bottomText: 'Proxy' });
+    }
+
+    it('lists projects in server order with name and date', async () => {
+      const s = await select();
+      expect(await s.isDisabled()).toBeFalse();
+      await s.open();
+      const opts = await s.getOptions();
+      expect(opts.length).toBe(2);
+      const first = await opts[0].getText();
+      expect(first).toContain('zeta');
+      expect(first).toContain('2027');
+      expect(await opts[1].getText()).toContain('alpha');
+    });
+
+    it('opens the selected project, disables the select while in flight and navigates', async () => {
+      const nav = spyOn(router, 'navigate').and.resolveTo(true);
+      const s = await select();
+      await s.clickOptions({ text: /alpha/ });
+      const req = http.expectOne('/api/projects/alpha/open');
+      expect(req.request.method).toBe('POST');
+      expect(await s.isDisabled()).toBeTrue();
+      expect(q('open-spinner')).not.toBeNull();
+      req.flush(makeJob({ id: 'pj1' }), { status: 202, statusText: 'Accepted' });
+      expect(nav).toHaveBeenCalledWith(['/jobs', 'pj1']);
+    });
+
+    it('shows the running-job link on job_running and resets the selection', async () => {
+      const s = await select();
+      await s.clickOptions({ text: /zeta/ });
+      http.expectOne('/api/projects/zeta/open').flush(
+        { error: { code: 'job_running', message: 'Another job is running', jobId: 'j9' } },
+        { status: 409, statusText: 'Conflict' },
+      );
+      fixture.detectChanges();
+      expect(q('open-error')?.textContent).toContain('Another job is running');
+      expect(q<HTMLAnchorElement>('open-running-link')!.getAttribute('href')).toBe('/jobs/j9');
+      expect(await s.isDisabled()).toBeFalse();
+      expect(await s.getValueText()).toBe('');
+    });
+
+    it('can select the same project again after an error', async () => {
+      const nav = spyOn(router, 'navigate').and.resolveTo(true);
+      const s = await select();
+      await s.clickOptions({ text: /zeta/ });
+      http.expectOne('/api/projects/zeta/open').flush(
+        { error: { code: 'invalid_decklist', message: 'Bad decklist', jobId: null } },
+        { status: 422, statusText: 'Unprocessable' },
+      );
+      fixture.detectChanges();
+      expect(await s.getValueText()).toBe('');
+      await s.clickOptions({ text: /zeta/ });
+      const req = http.expectOne('/api/projects/zeta/open');
+      req.flush(makeJob({ id: 'again' }), { status: 202, statusText: 'Accepted' });
+      expect(nav).toHaveBeenCalledWith(['/jobs', 'again']);
+    });
+
+    it('shows other open errors', async () => {
+      const s = await select();
+      await s.clickOptions({ text: /zeta/ });
+      http.expectOne('/api/projects/zeta/open').flush(
+        { error: { code: 'invalid_decklist', message: 'Bad decklist', jobId: null } },
+        { status: 422, statusText: 'Unprocessable' },
+      );
+      fixture.detectChanges();
+      expect(q('open-error')?.textContent).toContain('Bad decklist');
+      expect(q('open-running-link')).toBeNull();
+    });
+
+    it('reloads the list on not_found and keeps the error shown', async () => {
+      const s = await select();
+      await s.clickOptions({ text: /zeta/ });
+      http.expectOne('/api/projects/zeta/open').flush(
+        { error: { code: 'not_found', message: 'Project not found', jobId: null } },
+        { status: 404, statusText: 'Not Found' },
+      );
+      http.expectOne('/api/projects').flush({ projects: [PROJECTS[1]] });
+      fixture.detectChanges();
+      expect(q('open-error')?.textContent).toContain('Project not found');
+      await s.open();
+      const opts = await s.getOptions();
+      expect(opts.length).toBe(1);
+      expect(await opts[0].getText()).toContain('alpha');
+    });
+
+    it('shows a hint and a disabled select when there are no projects', async () => {
+      fresh();
+      http.expectOne('/api/projects').flush({ projects: [] });
+      fixture.detectChanges();
+      expect(q('projects-empty')?.textContent).toContain('No projects yet');
+      expect(await (await select()).isDisabled()).toBeTrue();
+    });
+
+    it('shows a load error with Retry, and the form still submits', async () => {
+      const nav = spyOn(router, 'navigate').and.resolveTo(true);
+      fresh();
+      http.expectOne('/api/projects').flush(
+        { error: { code: 'internal', message: 'List failed', jobId: null } },
+        { status: 500, statusText: 'Server Error' },
+      );
+      fixture.detectChanges();
+      expect(q('projects-error')?.textContent).toContain('List failed');
+      expect(await (await select()).isDisabled()).toBeTrue();
+
+      type('project', 'deck');
+      type('decklist-text', 'x');
+      submit().flush(makeJob({ id: 'n1' }), { status: 202, statusText: 'Accepted' });
+      expect(nav).toHaveBeenCalledWith(['/jobs', 'n1']);
+
+      q<HTMLButtonElement>('projects-retry')!.click();
+      fixture.detectChanges();
+      http.expectOne('/api/projects').flush({ projects: PROJECTS });
+      fixture.detectChanges();
+      expect(q('projects-error')).toBeNull();
+      expect(await (await select()).isDisabled()).toBeFalse();
+    });
   });
 });

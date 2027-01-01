@@ -1,3 +1,43 @@
+<section class="page open-project" data-testid="open-section">
+  <h2>Open project</h2>
+
+  @if (openError(); as err) {
+    <div class="error" role="alert" data-testid="open-error">
+      {{ err.message }}
+      @if (err.code === 'job_running' && err.jobId) {
+        <a [routerLink]="['/jobs', err.jobId]" data-testid="open-running-link">Open the running job</a>
+      }
+    </div>
+  }
+
+  @if (projectsError(); as err) {
+    <div class="error" role="alert" data-testid="projects-error">
+      {{ err.message }}
+      <button mat-button type="button" data-testid="projects-retry" (click)="loadProjects()">Retry</button>
+    </div>
+  }
+
+  <div class="row">
+    <mat-form-field appearance="outline" class="grow">
+      <mat-label>Project</mat-label>
+      <mat-select [formControl]="openProjectControl" data-testid="open-select">
+        @for (p of projects(); track p.name) {
+          <mat-option [value]="p.name">
+            {{ p.name }}
+            <span class="hint" data-testid="open-option-date">{{ p.modifiedAt | date: 'medium' }}</span>
+          </mat-option>
+        }
+      </mat-select>
+      @if (!projectsLoading() && !projectsError() && projects().length === 0) {
+        <mat-hint data-testid="projects-empty">No projects yet</mat-hint>
+      }
+    </mat-form-field>
+    @if (opening() || projectsLoading()) {
+      <mat-spinner diameter="24" data-testid="open-spinner" />
+    }
+  </div>
+</section>
+
 <form class="page" [formGroup]="form" (ngSubmit)="submit()">
   <h1>New run</h1>
 

@@ -98,6 +98,34 @@ func TestDoubleFacedCardBackFieldsAndEndpoints(t *testing.T) {
 	}
 }
 
+func TestOpenProjectKeepsDoubleFacedBack(t *testing.T) {
+	e := newEnv(t, envOpts{})
+	first := e.startJob(text("project", "deck"), text("decklistText", "1,Llanowar Elves,7ed,1\n2,Delver of Secrets,isd,dfc\n"))
+	e.waitDone(first.ID)
+	rendersBefore := len(e.rf.cards)
+
+	v := e.openOK("deck")
+	e.waitDone(v.ID)
+	done := e.job(v.ID)
+	if done.Summary["skipped"] != 2 || len(e.rf.cards) != rendersBefore {
+		t.Fatalf("summary = %v, renders %d -> %d", done.Summary, rendersBefore, len(e.rf.cards))
+	}
+	c := done.Cards[1]
+	if c.Status != "skipped" || c.BackName == nil || *c.BackName != "Insectile Aberration" ||
+		c.BackImageURL == nil || *c.BackImageURL != "/api/jobs/"+v.ID+"/cards/1/back/image" ||
+		c.BackThumbURL == nil || *c.BackThumbURL != "/api/jobs/"+v.ID+"/cards/1/back/thumbnail" {
+		t.Fatalf("dfc card = %+v", c)
+	}
+	if c0 := done.Cards[0]; c0.BackName != nil || c0.BackImageURL != nil {
+		t.Errorf("single-faced card has back fields: %+v", c0)
+	}
+	resp := e.get(*c.BackImageURL)
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("back image status = %d", resp.StatusCode)
+	}
+}
+
 // Front and back thumbnails are cached apart (two entries, one per file).
 func TestBackThumbnailCacheKeptApart(t *testing.T) {
 	e := newEnv(t, envOpts{})

@@ -101,6 +101,14 @@ printing: re-render, CSV row, PNG name and XML updated) and per-face custom artw
 upload/clear. Contract and user decisions in `docs/api.md` ("Card edits", "Card modal
 (job page)"). Not yet checked with a real server, browser and Scryfall.
 
+Open project (2027-01-01): the form page lists the project folders with a
+`<name>.csv` (newest first); selecting one starts a job on that CSV with Skip existing
+forced on and opens its grid. Web runs save their render options in
+`<project>/settings.json`, which opening uses (defaults without it; the CLI neither
+reads nor writes it). Contract in `docs/api.md` ("GET /api/projects", "POST
+/api/projects/{name}/open", "Project settings file"). Not yet checked with a real
+server and browser.
+
 | # | Sev | Issue | Where |
 |---|---|---|---|
 | 56 | L | No artwork upload in the UI: custom artworks must be copied into `projects/<project>/artworks/` by hand, then the run repeated. | `pkg/api`, `frontend/` |
@@ -111,6 +119,7 @@ upload/clear. Contract and user decisions in `docs/api.md` ("Card edits", "Card 
 | 63 | L | Material Icons font is loaded from the Google Fonts CDN (`frontend/src/index.html`); offline, the job grid badges and form icons show as text. Self-host the font or use inline SVGs. | `frontend/src/index.html` |
 | 64 | L | Live job grid (2026-12-31): pending cards are not split into queued vs. rendering (user chose frontend-only). A `rendering` status would need a pipeline start callback and a new SSE event. Layout with 100+ tiles not checked in a real browser. | `pkg/pipeline`, `pkg/api`, `frontend/src/app/features/job` |
 | 62 | L | Docker (`make start`): image build, start, `/api/defaults`, `/` and a clean stop are verified; a real render job in the container is not (Scryfall cache writes into the `/cache` volume as the host UID, PNG/XML ownership in `projects/`, XML paths usable by MPC Autofill on the host). Base images pinned by tag, not digest; `hadolint` not run (not installed). | `deploy/`, `Makefile` |
+| 88 | L | Open project (2027-01-01), review nits left open: `setRenderOptions` has an unneeded special case that leaves the pipeline's bottom line empty when the text equals the default (same output); after an open fails with `not_found` and the list reload also fails, the select stays enabled with the stale list next to the Retry error (a second open gives 404 again). The CLI does not read or write `settings.json`, so a project rendered only by the CLI opens with default options. | `pkg/api/create.go` (`setRenderOptions`), `frontend/src/app/features/new-run/new-run.ts`, `main.go` |
 
 - `frontend/dist` is a stale starter build until `npm run build` is run.
 - Open decision: URL import from Moxfield/Archidekt (unofficial APIs) vs CSV upload only.

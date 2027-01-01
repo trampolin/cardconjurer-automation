@@ -840,7 +840,7 @@ func TestImageThumbnailAndOrder(t *testing.T) {
 	for _, en := range entries {
 		names = append(names, en.Name())
 	}
-	if strings.Join(names, ",") != "artworks,cards,deck.csv,deck.xml" {
+	if strings.Join(names, ",") != "artworks,cards,deck.csv,deck.xml,settings.json" {
 		t.Errorf("project folder = %v", names)
 	}
 

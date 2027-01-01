@@ -1,19 +1,24 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { DatePipe } from '@angular/common';
+import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatSelectModule } from '@angular/material/select';
 import { Router, RouterLink } from '@angular/router';
 import { ApiError, ApiService } from '../../core/api/api.service';
+import { Project } from '../../core/api/api.models';
 
 const FALLBACK_MAX_WORKERS = 64;
 
 @Component({
   selector: 'app-new-run',
   imports: [
+    DatePipe,
     ReactiveFormsModule,
     RouterLink,
     MatButtonModule,
@@ -21,6 +26,8 @@ const FALLBACK_MAX_WORKERS = 64;
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
+    MatProgressSpinnerModule,
+    MatSelectModule,
   ],
   templateUrl: './new-run.html',
   styleUrl: './new-run.scss',
@@ -36,6 +43,55 @@ export class NewRun {
   protected readonly error = signal<ApiError | null>(null);
   protected readonly decklistFile = signal<File | null>(null);
   protected readonly cardbackFile = signal<File | null>(null);
+
+  protected readonly projects = signal<Project[]>([]);
+  protected readonly projectsLoading = signal(true);
+  protected readonly projectsError = signal<ApiError | null>(null);
+  protected readonly opening = signal(false);
+  protected readonly openError = signal<ApiError | null>(null);
+  protected readonly openProjectControl = new FormControl<string | null>({ value: null, disabled: true });
+
+  protected loadProjects(): void {
+    this.projectsLoading.set(true);
+    this.projectsError.set(null);
+    this.api
+      .listProjects()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (list) => {
+          this.projects.set(list);
+          this.projectsLoading.set(false);
+          if (list.length > 0) this.openProjectControl.enable({ emitEvent: false });
+          else this.openProjectControl.disable({ emitEvent: false });
+        },
+        error: (e: ApiError) => {
+          this.projectsLoading.set(false);
+          this.projectsError.set(e);
+        },
+      });
+  }
+
+  protected openSelected(name: string | null): void {
+    if (!name || this.opening()) return;
+    this.opening.set(true);
+    this.openError.set(null);
+    this.openProjectControl.disable({ emitEvent: false });
+    // Deliberately no takeUntilDestroyed: the job is already started server-side once
+    // this request is sent, so navigating to it is intended even if the user left the page.
+    this.api.openProject(name).subscribe({
+      next: (job) => {
+        void this.router.navigate(['/jobs', job.id]);
+      },
+      error: (e: ApiError) => {
+        this.opening.set(false);
+        this.openError.set(e);
+        this.openProjectControl.setValue(null, { emitEvent: false });
+        this.openProjectControl.enable({ emitEvent: false });
+        // The folder vanished: refresh the list so the stale entry disappears.
+        if (e.code === 'not_found') this.loadProjects();
+      },
+    });
+  }
 
   protected readonly form = inject(FormBuilder).nonNullable.group({
     project: ['', [Validators.required, Validators.pattern(/.*[\p{L}\p{N}].*/u)]],
@@ -60,6 +116,10 @@ export class NewRun {
   });
 
   constructor() {
+    this.loadProjects();
+    this.openProjectControl.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((name) => this.openSelected(name));
     this.api
       .defaults()
       .pipe(takeUntilDestroyed(this.destroyRef))

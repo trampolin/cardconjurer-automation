@@ -110,6 +110,15 @@ export interface Printing {
   current: boolean;
 }
 
+export interface Project {
+  name: string;
+  modifiedAt: string;
+}
+
+export interface ProjectsResponse {
+  projects: Project[];
+}
+
 export interface PrintingsResponse {
   printings: Printing[];
 }

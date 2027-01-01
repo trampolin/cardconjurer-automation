@@ -214,15 +214,14 @@ func (a *Api) parseRequest(w http.ResponseWriter, r *http.Request) (*jobRequest,
 		o.Workers = n
 	}
 
+	var bottom *string
 	if bt, ok := f.fields["bottomText"]; !ok {
 		def := render.DefaultBottomLine
-		o.BottomText = &def
-	} else if strings.TrimSpace(bt) == "" {
-		req.noBottomLine = true
-	} else {
-		req.bottomLine = bt
-		o.BottomText = &bt
+		bottom = &def
+	} else if strings.TrimSpace(bt) != "" {
+		bottom = &bt
 	}
+	req.setRenderOptions(o.DarkTextOnWhite, o.ModernTap, bottom)
 
 	o.CardsFilter = f.fields["cardsFilter"]
 	req.cards = all
@@ -247,13 +246,32 @@ func (a *Api) parseRequest(w http.ResponseWriter, r *http.Request) (*jobRequest,
 		req.cardback = f.cardback
 	}
 
-	if o.DarkTextOnWhite {
+	return req, nil
+}
+
+// setRenderOptions is the one mapping from the saved or requested options to
+// the render options and the bottom line of a job. bottom nil or whitespace
+// only means no bottom line.
+func (req *jobRequest) setRenderOptions(dark, modernTap bool, bottom *string) {
+	o := &req.opts
+	o.DarkTextOnWhite, o.ModernTap = dark, modernTap
+	req.renderOpts = nil
+	if dark {
 		req.renderOpts = append(req.renderOpts, render.WithDarkTextOnWhite())
 	}
-	if o.ModernTap {
+	if modernTap {
 		req.renderOpts = append(req.renderOpts, render.WithModernTapSymbol())
 	}
-	return req, nil
+	o.BottomText, req.bottomLine, req.noBottomLine = nil, "", false
+	if bottom == nil || strings.TrimSpace(*bottom) == "" {
+		req.noBottomLine = true
+		return
+	}
+	bt := *bottom
+	if bt != render.DefaultBottomLine { // the pipeline draws the default for ""
+		req.bottomLine = bt
+	}
+	o.BottomText = &bt
 }
 
 func (a *Api) handleCreateJob(w http.ResponseWriter, r *http.Request) {
@@ -328,10 +346,21 @@ func (a *Api) startJob(req *jobRequest) (*job, *apiError) {
 	if err := writeFileAtomic(filepath.Join(dir, decklistFile), req.decklistData); err != nil {
 		return nil, internalError(a, "could not write the decklist", err)
 	}
+	if err := writeSettings(dir, settingsFromOptions(req.opts)); err != nil {
+		return nil, internalError(a, "could not write the project settings", err)
+	}
 	cardbackName, err := saveCardback(dir, req)
 	if err != nil {
 		return nil, internalError(a, "could not save the cardback", err)
 	}
+	return a.launchLocked(req, dir, cardbackName)
+}
+
+// launchLocked registers and starts the job of req. The project files are
+// already in place; a.mu must be held and the busy check done.
+func (a *Api) launchLocked(req *jobRequest, dir, cardbackName string) (*job, *apiError) {
+	artDir := filepath.Join(dir, "artworks")
+	cardsDir := filepath.Join(dir, "cards")
 	opts := req.opts
 	var cardbackPath string
 	if cardbackName != "" {
