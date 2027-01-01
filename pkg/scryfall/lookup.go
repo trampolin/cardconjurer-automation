@@ -173,17 +173,55 @@ func (c *Client) readCard(k Identifier) (Card, time.Time, bool) {
 	if err != nil {
 		return Card{}, time.Time{}, false
 	}
-	var card Card
-	if err := json.Unmarshal(data, &card); err != nil || card.ID == "" ||
-		(Identifier{Set: card.Set, CollectorNumber: card.CollectorNumber}).Key() != k {
+	corrupt := func() (Card, time.Time, bool) {
 		c.logger.Warnw("corrupt scryfall cache entry, refetching", "path", p)
 		return Card{}, time.Time{}, false
 	}
-	return card, st.ModTime(), true
+	var probe struct {
+		Version *int `json:"cc_cache_version"`
+	}
+	if err := json.Unmarshal(data, &probe); err != nil {
+		return corrupt()
+	}
+	matches := func(card Card) bool {
+		return card.ID != "" && (Identifier{Set: card.Set, CollectorNumber: card.CollectorNumber}).Key() == k
+	}
+	if probe.Version == nil {
+		// Old format: the bare Card without border_color. Served only as a stale
+		// fallback: the zero mtime makes it expired, so a refetch is always tried.
+		var card Card
+		if err := json.Unmarshal(data, &card); err != nil || !matches(card) {
+			return corrupt()
+		}
+		c.logger.Debugw("outdated scryfall cache entry, refetching", "path", p)
+		return card, time.Time{}, true
+	}
+	if *probe.Version != cacheEntryVersion {
+		// Unknown (for example newer) format: never trusted, never served.
+		c.logger.Debugw("scryfall cache entry of another version, refetching", "path", p, "version", *probe.Version)
+		return Card{}, time.Time{}, false
+	}
+	var entry cacheEntry
+	if err := json.Unmarshal(data, &entry); err != nil || !matches(entry.Card) {
+		return corrupt()
+	}
+	return entry.Card, st.ModTime(), true
+}
+
+// cacheEntryVersion is the format version of the card JSON cache. The cache stores our
+// Card struct, not Scryfall's raw response, so an entry written before a field was added
+// lacks it. Bump it when Card gains a field that code relies on: older entries are then
+// refetched. Version 2: border_color.
+const cacheEntryVersion = 2
+
+// cacheEntry is the on-disk form of a cached card.
+type cacheEntry struct {
+	Version int  `json:"cc_cache_version"`
+	Card    Card `json:"card"`
 }
 
 func (c *Client) writeCard(k Identifier, card Card) {
-	data, err := json.Marshal(card)
+	data, err := json.Marshal(cacheEntry{Version: cacheEntryVersion, Card: card})
 	if err == nil {
 		p := c.cardPath(k)
 		if err = writeFileAtomic(p, data); err == nil {

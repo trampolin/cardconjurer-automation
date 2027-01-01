@@ -407,7 +407,7 @@ func (p *Pipeline) process(ctx context.Context, logger *zap.SugaredLogger, j job
 			}
 			opts = append(slices.Clone(opts), render.WithSplitArt(arts[0], arts[1]))
 		} else {
-			art, err = p.loadArt(ctx, logger, j, i, faces[i].Name)
+			art, err = p.loadArt(ctx, logger, j, i, faces[i].Name, faces[i].TypeLine)
 			if err != nil {
 				return outcome{}, fmt.Errorf("card %q: %w", j.card.GetFullName(), err)
 			}
@@ -444,7 +444,7 @@ func (p *Pipeline) process(ctx context.Context, logger *zap.SugaredLogger, j job
 // loadArt returns the custom artwork of face i (by face name) if there is one,
 // else the Scryfall art_crop of that face. There is no grey fallback: a card
 // without art fails. For single-faced cards the decklist front name is used.
-func (p *Pipeline) loadArt(ctx context.Context, logger *zap.SugaredLogger, j job, i int, faceName string) (image.Image, error) {
+func (p *Pipeline) loadArt(ctx context.Context, logger *zap.SugaredLogger, j job, i int, faceName, typeLine string) (image.Image, error) {
 	face := faceName
 	if len(j.data.CardFaces) == 0 || !common.IsDoubleFacedLayout(j.data.Layout) {
 		face = j.card.GetNameFront()
@@ -469,6 +469,12 @@ func (p *Pipeline) loadArt(ctx context.Context, logger *zap.SugaredLogger, j job
 	}
 	logger.Warnw("No custom artwork, using the low-resolution Scryfall art_crop",
 		"face", face, "artCrop", cachePath)
+	if scryfall.IsCreatureSaga(typeLine) {
+		// The crop of a creature saga contains printed text strips; never applied to
+		// custom artwork (returned above). BorderColor is card-level because Scryfall
+		// has no per-face border color.
+		img = scryfall.CreatureSagaArt(img, j.data.BorderColor == "borderless")
+	}
 	return img, nil
 }
 

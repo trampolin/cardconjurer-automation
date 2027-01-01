@@ -47,7 +47,7 @@ var pairsToSwap = map[string]bool{
 
 // selectFrame picks the frame layers for a card.
 func selectFrame(c Card) (frameSpec, error) {
-	if isSaga(c.TypeLine) {
+	if IsSaga(c.TypeLine) {
 		return selectSagaFrame(c)
 	}
 	isLand := strings.Contains(c.TypeLine, "Land")

@@ -75,7 +75,7 @@ func (r *Renderer) renderCard(c Card, art image.Image, o options) (*image.RGBA, 
 	if err := c.Face.validate(); err != nil {
 		return nil, fmt.Errorf("card %q: %w", c.Name, err)
 	}
-	if isSaga(c.TypeLine) {
+	if IsSaga(c.TypeLine) {
 		return r.renderSaga(c, art, o)
 	}
 
@@ -212,7 +212,7 @@ func buildTexts(c Card, o options, spec frameSpec, basic bool) ([]fieldText, err
 	if o.darkTextOnWhite && spec.Frame == "w" {
 		light, shade = black, 0
 	}
-	saga := isSaga(c.TypeLine)
+	saga := IsSaga(c.TypeLine)
 	one := func(text string, italic bool) ([]paragraph, error) {
 		segs, err := tokenizeInline(text, italic)
 		if err != nil {

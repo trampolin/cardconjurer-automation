@@ -24,8 +24,8 @@ func TestIsSaga(t *testing.T) {
 		{"", false},
 	}
 	for _, tc := range tests {
-		if got := isSaga(tc.typeLine); got != tc.want {
-			t.Errorf("isSaga(%q) = %v, want %v", tc.typeLine, got, tc.want)
+		if got := IsSaga(tc.typeLine); got != tc.want {
+			t.Errorf("IsSaga(%q) = %v, want %v", tc.typeLine, got, tc.want)
 		}
 	}
 }

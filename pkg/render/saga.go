@@ -62,10 +62,9 @@ const (
 	sagaTexHalfH             = 110
 )
 
-// isSaga reports whether the type line has the subtype Saga: a whitespace-separated word
-// after the type separator (em dash). "Enchantment Land — Urza's Saga" matches because
-// Urza's Saga ends in that word; a Saga card type without the dash does not exist.
-func isSaga(typeLine string) bool {
+// IsSaga is the exported form of isSaga, shared with pkg/scryfall so both agree on
+// what a Saga is.
+func IsSaga(typeLine string) bool {
 	_, sub, ok := strings.Cut(typeLine, "\u2014")
 	return ok && slices.Contains(strings.Fields(sub), "Saga")
 }

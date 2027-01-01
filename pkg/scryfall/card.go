@@ -58,6 +58,7 @@ type Card struct {
 	Artist          string     `json:"artist,omitempty"`
 	Keywords        []string   `json:"keywords,omitempty"`
 	Frame           string     `json:"frame,omitempty"`
+	BorderColor     string     `json:"border_color,omitempty"`
 	ImageURIs       *ImageURIs `json:"image_uris,omitempty"`
 	CardFaces       []CardFace `json:"card_faces,omitempty"`
 }
