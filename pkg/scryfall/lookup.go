@@ -422,8 +422,10 @@ func decodeImage(data []byte) (image.Image, error) {
 	return img, err
 }
 
-// ArtCrop returns the decoded art_crop image of a single-faced card and the cache file
-// it is stored in. Downloads are cached forever by URL path (without the query).
+// ArtCrop returns the decoded art_crop image from the card's top-level image_uris
+// and the cache file it is stored in. Double-faced cards have no top-level
+// image_uris: fetch each face through FaceArtCard first. Downloads are cached
+// forever by URL path (without the query).
 func (c *Client) ArtCrop(ctx context.Context, card Card) (image.Image, string, error) {
 	if card.ImageURIs == nil || card.ImageURIs.ArtCrop == "" {
 		return nil, "", fmt.Errorf("card %q (%s %s, layout %q) has no top-level art_crop image",

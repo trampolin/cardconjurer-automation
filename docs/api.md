@@ -14,6 +14,7 @@ in the same change.
 | While running | Live progress via Server-Sent Events: progress bar, per-card status, Stop button (graceful stop). |
 | Results page | Summary counts, Download XML, thumbnail grid of all available (rendered or skipped) cards; clicking a thumbnail opens the full-size PNG. |
 | Live grid (2026-12-31, replaces the separate progress list and results grid) | The card grid shows every card from the moment the job page opens and fills in as SSE `card` events arrive. Pending cards: card-shaped grey placeholder tile with name, set and collector number plus a spinner (no queued/rendering distinction; the API has none). Rendered and skipped cards: the thumbnail with a small checkmark badge in the bottom right corner. Failed cards: the placeholder tile with the error message on it and an error badge in the bottom right corner. Not processed cards: dimmed placeholder without a spinner and a small "not processed" badge. The per-card text status list is removed. |
+| Double-faced cards (2026-12-31) | Tiles of cards with a back (`backThumbnailUrl` set) show the front thumbnail plus a small flip icon button in the top right corner; the button toggles the tile between front and back thumbnail (per tile, not persisted). Clicking the image opens the full-size PNG of the face currently shown in a new tab. Cards without a back look as before. |
 
 ## Server
 
@@ -144,18 +145,45 @@ A known `/api/` route called with the wrong method returns 405 with code
   "status": "rendered",
   "error": null,
   "imageUrl": "/api/jobs/6f1c2a9e/cards/0/image",
-  "thumbnailUrl": "/api/jobs/6f1c2a9e/cards/0/thumbnail"
+  "thumbnailUrl": "/api/jobs/6f1c2a9e/cards/0/thumbnail",
+  "backName": null,
+  "backImageUrl": null,
+  "backThumbnailUrl": null
+}
+```
+
+A double-faced card (`transform` / `modal_dfc`), rendered:
+
+```json
+{
+  "index": 1,
+  "name": "Delver of Secrets",
+  "set": "isd",
+  "collectorNumber": "51",
+  "count": 1,
+  "status": "rendered",
+  "error": null,
+  "imageUrl": "/api/jobs/6f1c2a9e/cards/1/image",
+  "thumbnailUrl": "/api/jobs/6f1c2a9e/cards/1/thumbnail",
+  "backName": "Insectile Aberration",
+  "backImageUrl": "/api/jobs/6f1c2a9e/cards/1/back/image",
+  "backThumbnailUrl": "/api/jobs/6f1c2a9e/cards/1/back/thumbnail"
 }
 ```
 
 - `index`: position in `Job.cards`.
-- `name`: full name as in the decklist (`Front // Back` for multi-face rows).
+- `name`: full name as in the decklist (`Front // Back` for multi-face rows; a
+  double-faced card may also be listed by its front name only).
 - `status`: `pending`, `rendered`, `skipped` (file existed, Skip existing), `failed`,
   `not_processed` (never started or aborted by a stop).
 - `error`: one-line error message for `failed` and for `not_processed` when there is
   one, else `null`.
 - `imageUrl`, `thumbnailUrl`: set only when `status` is `rendered` or `skipped`, else
-  `null`. Front face only.
+  `null`. Front face.
+- `backName`, `backImageUrl`, `backThumbnailUrl`: set only when `status` is `rendered`
+  or `skipped` and the card has a back face image (a double-faced card), else `null`.
+  `backName` is the back face name (from Scryfall, also when the decklist row names
+  only the front).
 
 ## Endpoints
 
@@ -248,6 +276,17 @@ A small preview of the same card: `image/jpeg`, the card without the bleed, scal
 375 x 525 px. Same 404 rules. The server may cache thumbnails in memory; it must not
 write files into the project folder.
 
+### `GET /api/jobs/{id}/cards/{index}/back/image`
+
+The rendered back face PNG of a double-faced card, same format and rules as
+`/image`. 404 `not_found` additionally when the card has no back face image
+(`backImageUrl` is `null`).
+
+### `GET /api/jobs/{id}/cards/{index}/back/thumbnail`
+
+Thumbnail of the back face, same format and rules as `/thumbnail`. 404 `not_found`
+additionally when the card has no back face image.
+
 ### `GET /api/jobs/{id}/order.xml`
 
 The MPC Autofill XML written by this job (`application/xml`,
@@ -259,7 +298,7 @@ job is `done` and `xml.written` is true.
 | Route | Page |
 |---|---|
 | `/` | Form (new run). On 202, navigate to `/jobs/{id}`. On `job_running`, show the message with a link to `/jobs/{jobId}` |
-| `/jobs/:id` | Always: the live card grid with one tile per `Job.cards` entry in decklist order (see "Live grid" above); tiles with an `imageUrl` open it in a new tab on click. While `running`/`stopping`: progress bar (`total - pending` of `total`) and Stop button above the grid. When `done`: summary counts, Download XML button (if `xml.url`), XML error if any, link back to `/` for a new run, above the grid |
+| `/jobs/:id` | Always: the live card grid with one tile per `Job.cards` entry in decklist order (see "Live grid" above); tiles with an `imageUrl` open it in a new tab on click; tiles with a `backThumbnailUrl` have a flip button (see "Double-faced cards" above). While `running`/`stopping`: progress bar (`total - pending` of `total`) and Stop button above the grid. When `done`: summary counts, Download XML button (if `xml.url`), XML error if any, link back to `/` for a new run, above the grid |
 
 Routes are lazy-loaded. Reloading `/jobs/:id` works while the server process lives
 (the SSE `snapshot` restores the page); an unknown id shows a "job not found" message.

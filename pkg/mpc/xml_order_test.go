@@ -54,6 +54,12 @@ func withBack(r report.Result) report.Result {
 	return r
 }
 
+func withBackName(r report.Result, name string) report.Result {
+	r.HasBack = true
+	r.BackName = name
+	return r
+}
+
 func orderXML(t *testing.T, cfg *Config, rs []report.Result) []byte {
 	t.Helper()
 	m := New(cfg, zap.NewNop().Sugar())
@@ -121,6 +127,20 @@ func TestOrderGolden(t *testing.T) {
 				return rs
 			}},
 		{"split_without_back", nil, []common.CardInfo{fire, island}, func(cs []common.CardInfo) []report.Result { return rendered(cs...) }},
+		// Rows naming only the front: the back face name comes from Scryfall (Result.BackName).
+		{"dfc_front_only_row", &Config{CardBack: "/art/back.png"}, []common.CardInfo{
+			island, card(3, "Delver of Secrets", "isd", "51"), card(1, "Shatterskull Smashing", "znr", "161")},
+			func(cs []common.CardInfo) []report.Result {
+				rs := rendered(cs...)
+				rs[1] = withBackName(rs[1], "Insectile Aberration")
+				rs[2] = withBackName(rs[2], "Shatterskull, the Hammer Pass")
+				return rs
+			}},
+		// The decklist's back name differs from Scryfall's: Scryfall's wins.
+		{"dfc_back_name_from_scryfall", nil, []common.CardInfo{dfc(1, "Delver of Secrets", "Wrong Name", "isd", "51")},
+			func(cs []common.CardInfo) []report.Result {
+				return []report.Result{withBackName(rendered(cs...)[0], "Insectile Aberration")}
+			}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -43,6 +43,17 @@ func (f fakeSource) Lookup(_ context.Context, ids []scryfall.Identifier) (scryfa
 			ID: "id" + k.CollectorNumber, Name: "n" + k.CollectorNumber, Layout: "normal",
 			Set: k.Set, CollectorNumber: k.CollectorNumber, TypeLine: "Creature", Artist: "A",
 		}
+		if k.CollectorNumber == "dfc" { // a transform card
+			art := &scryfall.ImageURIs{ArtCrop: "https://cards.scryfall.io/art_crop/x.jpg"}
+			res.Cards[k] = scryfall.Card{
+				ID: "id-dfc", Name: "Delver of Secrets // Insectile Aberration", Layout: "transform",
+				Set: k.Set, CollectorNumber: k.CollectorNumber,
+				CardFaces: []scryfall.CardFace{
+					{Name: "Delver of Secrets", TypeLine: "Creature — Human Wizard", Colors: []string{"U"}, Artist: "A", ImageURIs: art},
+					{Name: "Insectile Aberration", TypeLine: "Creature — Human Insect", Colors: []string{"U"}, Artist: "A", ImageURIs: art},
+				},
+			}
+		}
 	}
 	return res, nil
 }
@@ -248,6 +259,9 @@ type jobView struct {
 		Error        *string `json:"error"`
 		ImageURL     *string `json:"imageUrl"`
 		ThumbnailURL *string `json:"thumbnailUrl"`
+		BackName     *string `json:"backName"`
+		BackImageURL *string `json:"backImageUrl"`
+		BackThumbURL *string `json:"backThumbnailUrl"`
 	} `json:"cards"`
 }
 

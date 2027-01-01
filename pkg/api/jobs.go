@@ -50,15 +50,18 @@ type xmlJSON struct {
 }
 
 type cardJSON struct {
-	Index           int     `json:"index"`
-	Name            string  `json:"name"`
-	Set             string  `json:"set"`
-	CollectorNumber string  `json:"collectorNumber"`
-	Count           int     `json:"count"`
-	Status          string  `json:"status"`
-	Error           *string `json:"error"`
-	ImageURL        *string `json:"imageUrl"`
-	ThumbnailURL    *string `json:"thumbnailUrl"`
+	Index            int     `json:"index"`
+	Name             string  `json:"name"`
+	Set              string  `json:"set"`
+	CollectorNumber  string  `json:"collectorNumber"`
+	Count            int     `json:"count"`
+	Status           string  `json:"status"`
+	Error            *string `json:"error"`
+	ImageURL         *string `json:"imageUrl"`
+	ThumbnailURL     *string `json:"thumbnailUrl"`
+	BackName         *string `json:"backName"`
+	BackImageURL     *string `json:"backImageUrl"`
+	BackThumbnailURL *string `json:"backThumbnailUrl"`
 }
 
 type jobJSON struct {
@@ -82,9 +85,11 @@ type cardEventJSON struct {
 }
 
 type cardEntry struct {
-	info   common.CardInfo
-	status string
-	err    string // empty = null
+	info     common.CardInfo
+	status   string
+	err      string // empty = null
+	hasBack  bool   // available card with a back face image
+	backName string // Scryfall back face name, source of the back file name
 }
 
 // event is one queued SSE message.
@@ -203,6 +208,15 @@ func (j *job) cardLocked(i int) cardJSON {
 		img := fmt.Sprintf("/api/jobs/%s/cards/%d/image", j.id, i)
 		thumb := fmt.Sprintf("/api/jobs/%s/cards/%d/thumbnail", j.id, i)
 		c.ImageURL, c.ThumbnailURL = &img, &thumb
+		if e.hasBack {
+			name := e.backName
+			if name == "" {
+				name = e.info.GetNameBack()
+			}
+			bimg := fmt.Sprintf("/api/jobs/%s/cards/%d/back/image", j.id, i)
+			bthumb := fmt.Sprintf("/api/jobs/%s/cards/%d/back/thumbnail", j.id, i)
+			c.BackName, c.BackImageURL, c.BackThumbnailURL = &name, &bimg, &bthumb
+		}
 	}
 	return c
 }
@@ -291,6 +305,11 @@ func (j *job) onResult(r report.Result) {
 	}
 	e := &j.cards[i]
 	e.status = string(r.Status)
+	e.hasBack = r.Available() && r.HasBack
+	e.backName = ""
+	if e.hasBack {
+		e.backName = r.BackName
+	}
 	e.err = ""
 	if r.Err != nil && (r.Status == report.StatusFailed || r.Status == report.StatusNotProcessed) {
 		e.err = oneLine(r.Err)
@@ -363,9 +382,10 @@ func (j *job) unsubscribe(s *subscriber) {
 	j.mu.Unlock()
 }
 
-// cardPath returns the rendered front PNG path of card i if the card is
-// available. The index is the only input; no path comes from the request.
-func (j *job) cardPath(i int) (string, bool) {
+// cardPath returns the rendered PNG path of card i if the card is available:
+// the front, or with back the back face (only for cards with a back). The index
+// is the only input; no path comes from the request.
+func (j *job) cardPath(i int, back bool) (string, bool) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if i < 0 || i >= len(j.cards) {
@@ -374,6 +394,12 @@ func (j *job) cardPath(i int) (string, bool) {
 	e := j.cards[i]
 	if e.status != string(report.StatusRendered) && e.status != string(report.StatusSkipped) {
 		return "", false
+	}
+	if back {
+		if !e.hasBack {
+			return "", false
+		}
+		return filepath.Join(j.cardsDir, common.CardFileNameBackFace(j.project, e.info, e.backName)), true
 	}
 	return filepath.Join(j.cardsDir, common.CardFileName(j.project, e.info)), true
 }

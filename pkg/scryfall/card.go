@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 
 	"cardconjurer-automation/pkg/render"
 )
@@ -53,6 +54,7 @@ type Card struct {
 	ColorIdentity   []string   `json:"color_identity,omitempty"`
 	ProducedMana    []string   `json:"produced_mana,omitempty"`
 	Artist          string     `json:"artist,omitempty"`
+	Keywords        []string   `json:"keywords,omitempty"`
 	Frame           string     `json:"frame,omitempty"`
 	ImageURIs       *ImageURIs `json:"image_uris,omitempty"`
 	CardFaces       []CardFace `json:"card_faces,omitempty"`
@@ -97,4 +99,118 @@ func ToRenderCard(c Card) (render.Card, error) {
 		ColorIdentity: slices.Clone(c.ColorIdentity),
 		Artist:        c.Artist,
 	}, nil
+}
+
+// unsupportedFaceWords are type line words of faces the renderer cannot draw yet.
+var unsupportedFaceWords = []string{"Battle", "Saga", "Class", "Case"}
+
+// ToRenderFaces maps a Scryfall card to the render.Cards of its printed faces:
+// one for layout "normal" (same as ToRenderCard), two (front, back) for
+// "transform" and "modal_dfc". Every other layout returns an error wrapping
+// render.ErrUnsupported, and so does a double-faced card with a face whose type line
+// has the word Battle, Saga, Class or Case. A double-faced card without exactly two
+// faces is an error too. Each face uses its own name, cost, type, text, flavor,
+// P/T, loyalty, colors and artist (the card's artist if the face has none); the
+// card-level color identity is used for all faces so land faces get their color.
+// Face is set for double-faced cards (kind from the layout, side, and for modal_dfc the
+// other face's type line and mana cost).
+func ToRenderFaces(c Card) ([]render.Card, error) {
+	switch c.Layout {
+	case "normal":
+		rc, err := ToRenderCard(c)
+		if err != nil {
+			return nil, err
+		}
+		return []render.Card{rc}, nil
+	case "transform", "modal_dfc":
+	default:
+		return nil, fmt.Errorf("%w: layout %q of card %q (%s %s)",
+			render.ErrUnsupported, c.Layout, c.Name, c.Set, c.CollectorNumber)
+	}
+	if len(c.CardFaces) != 2 {
+		return nil, fmt.Errorf("card %q (%s %s, layout %q) has %d card_faces, want 2",
+			c.Name, c.Set, c.CollectorNumber, c.Layout, len(c.CardFaces))
+	}
+	kind := render.FaceTransform
+	if c.Layout == "modal_dfc" {
+		kind = render.FaceModal
+	}
+	faces := make([]render.Card, 0, 2)
+	dayNight := isDayNight(c)
+	for i, f := range c.CardFaces {
+		if w := unsupportedFaceWord(f.TypeLine); w != "" {
+			return nil, fmt.Errorf("%w: face %q of card %q (%s %s, layout %q) is a %s (type line %q)",
+				render.ErrUnsupported, f.Name, c.Name, c.Set, c.CollectorNumber, c.Layout, w, f.TypeLine)
+		}
+		artist := f.Artist
+		if artist == "" {
+			artist = c.Artist
+		}
+		face := render.Face{Kind: kind, Back: i == 1, DayNight: kind == render.FaceTransform && dayNight}
+		if kind == render.FaceModal {
+			other := c.CardFaces[1-i]
+			face.OtherTypeLine, face.OtherManaCost = other.TypeLine, other.ManaCost
+		}
+		faces = append(faces, render.Card{
+			Face:          face,
+			Name:          f.Name,
+			ManaCost:      f.ManaCost,
+			TypeLine:      f.TypeLine,
+			OracleText:    f.OracleText,
+			FlavorText:    f.FlavorText,
+			Power:         f.Power,
+			Toughness:     f.Toughness,
+			Loyalty:       f.Loyalty,
+			Colors:        slices.Clone(f.Colors),
+			ColorIdentity: slices.Clone(c.ColorIdentity),
+			Artist:        artist,
+		})
+	}
+	return faces, nil
+}
+
+// isDayNight reports whether a transform card is a werewolf: a face has the Werewolf
+// subtype (a word after the em dash of its type line) or the card has the Daybound or
+// Nightbound keyword.
+func isDayNight(c Card) bool {
+	if slices.Contains(c.Keywords, "Daybound") || slices.Contains(c.Keywords, "Nightbound") {
+		return true
+	}
+	for _, f := range c.CardFaces {
+		_, sub, ok := strings.Cut(f.TypeLine, "\u2014")
+		if ok && slices.Contains(strings.Fields(sub), "Werewolf") {
+			return true
+		}
+	}
+	return false
+}
+
+// unsupportedFaceWord returns the first unsupported word found as a whole word in
+// the type line, or "".
+func unsupportedFaceWord(typeLine string) string {
+	words := strings.FieldsFunc(typeLine, func(r rune) bool { return !unicode.IsLetter(r) })
+	for _, u := range unsupportedFaceWords {
+		if slices.Contains(words, u) {
+			return u
+		}
+	}
+	return ""
+}
+
+// FaceArtCard returns a copy of c whose Name and top-level ImageURIs are those of
+// card face i, so ArtCrop fetches that face's art_crop (same cache, limits and URL
+// checks). It fails if the face does not exist or has no art_crop.
+func FaceArtCard(c Card, i int) (Card, error) {
+	if i < 0 || i >= len(c.CardFaces) {
+		return Card{}, fmt.Errorf("card %q (%s %s) has no card face %d", c.Name, c.Set, c.CollectorNumber, i)
+	}
+	f := c.CardFaces[i]
+	if f.ImageURIs == nil || f.ImageURIs.ArtCrop == "" {
+		return Card{}, fmt.Errorf("face %q of card %q (%s %s) has no art_crop image",
+			f.Name, c.Name, c.Set, c.CollectorNumber)
+	}
+	out := c
+	out.Name = f.Name
+	out.ImageURIs = f.ImageURIs
+	return out, nil
 }

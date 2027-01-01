@@ -29,7 +29,7 @@ const (
 // cardFile resolves {id} and {index} to a rendered card file of that job. It
 // writes the 404 itself and returns ok false. The path is built from the job's
 // own data; nothing from the request becomes part of it.
-func (a *Api) cardFile(w http.ResponseWriter, r *http.Request) (path string, info os.FileInfo, ok bool) {
+func (a *Api) cardFile(w http.ResponseWriter, r *http.Request, back bool) (path string, info os.FileInfo, ok bool) {
 	j := a.jobByID(chi.URLParam(r, "id"))
 	if j == nil {
 		writeError(w, http.StatusNotFound, codeNotFound, "job not found", nil)
@@ -40,7 +40,7 @@ func (a *Api) cardFile(w http.ResponseWriter, r *http.Request) (path string, inf
 		writeError(w, http.StatusNotFound, codeNotFound, "card not found", nil)
 		return "", nil, false
 	}
-	path, avail := j.cardPath(i)
+	path, avail := j.cardPath(i, back)
 	if avail {
 		info, err = os.Stat(path)
 		avail = err == nil && info.Mode().IsRegular()
@@ -53,7 +53,23 @@ func (a *Api) cardFile(w http.ResponseWriter, r *http.Request) (path string, inf
 }
 
 func (a *Api) handleCardImage(w http.ResponseWriter, r *http.Request) {
-	path, info, ok := a.cardFile(w, r)
+	a.serveImage(w, r, false)
+}
+
+func (a *Api) handleCardBackImage(w http.ResponseWriter, r *http.Request) {
+	a.serveImage(w, r, true)
+}
+
+func (a *Api) handleCardThumbnail(w http.ResponseWriter, r *http.Request) {
+	a.serveThumbnail(w, r, false)
+}
+
+func (a *Api) handleCardBackThumbnail(w http.ResponseWriter, r *http.Request) {
+	a.serveThumbnail(w, r, true)
+}
+
+func (a *Api) serveImage(w http.ResponseWriter, r *http.Request, back bool) {
+	path, info, ok := a.cardFile(w, r, back)
 	if !ok {
 		return
 	}
@@ -67,8 +83,10 @@ func (a *Api) handleCardImage(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "", info.ModTime(), f)
 }
 
-func (a *Api) handleCardThumbnail(w http.ResponseWriter, r *http.Request) {
-	path, info, ok := a.cardFile(w, r)
+// serveThumbnail serves the front or back thumbnail. The cache key contains the
+// file path, which differs between front and back, so the two never mix.
+func (a *Api) serveThumbnail(w http.ResponseWriter, r *http.Request, back bool) {
+	path, info, ok := a.cardFile(w, r, back)
 	if !ok {
 		return
 	}

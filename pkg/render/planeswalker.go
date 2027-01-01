@@ -36,6 +36,10 @@ const (
 	pwTextRaise = 0.075           // glyph centering shift of a block, times font size
 	pwLineW     = 0.002           // divider thickness x card width (3 px)
 	pwLineInset = 0.02            // divider inset from the rules box edges
+	// pwMinBlockH is the minimum height of a costed block: the shield plus a small gap
+	// (0.003 H, about 6 px), so neighboring shields never overlap. The text is centered
+	// in a block that is taller than its text.
+	pwMinBlockH = pwCostShieldH + 0.003
 )
 
 // isPlaneswalker reports whether the type line has Planeswalker among the words before
@@ -123,11 +127,16 @@ type pwBlock struct {
 type pwCard struct {
 	blocks  []pwBlock
 	loyalty string // starting loyalty, trimmed; empty = no shield
+	// bottom is the bottom of the ability area (fraction of H); 0 = pwBottom.
+	bottom float64
 }
 
 // buildPlaneswalker tokenizes the abilities and flavor of a planeswalker.
 func buildPlaneswalker(c Card) (*pwCard, error) {
 	pc := &pwCard{loyalty: strings.TrimSpace(c.Loyalty)}
+	if c.Face.hasHint() {
+		pc.bottom = hintTextBottom()
+	}
 	for _, ab := range parsePWAbilities(c.OracleText) {
 		b := pwBlock{x: pwWideX, w: pwRight - pwWideX}
 		if ab.Cost != "" {
@@ -191,13 +200,200 @@ func pwDividerYs(tops, heights []float64) []float64 {
 	return ys
 }
 
-// drawPlaneswalker lays out and draws the ability blocks, the dividers, the cost shields
-// and the starting loyalty. tex is the rules box texture of the card (the frame image of
-// the rules layer at card size), which fills the shields.
-func (e *env) drawPlaneswalker(dst *image.RGBA, pc *pwCard, tex *image.RGBA) error {
+// pwPlan is the solved planeswalker layout.
+type pwPlan struct {
+	size    float64 // shared font size
+	scale   float64 // scale of the ability shields (1 = normal)
+	lays    []layoutResult
+	heights []float64 // block heights (text height, or larger in the spacious layout)
+	tops    []float64
+}
+
+// pwMinShieldScale is the smallest scale ability shields shrink to before the text shrinks
+// further; pwShieldScaleStep is the step.
+const (
+	pwMinShieldScale  = 0.75
+	pwShieldScaleStep = 0.05
+)
+
+// pwCenterGap is the minimum gap between neighboring shields (fraction of H).
+const pwCenterGap = pwMinBlockH - pwCostShieldH
+
+// The spacious layout (every costed block at least shield height + gap tall) is preferred
+// over the tighter layouts when its text size is at least pwSpaciousMinShare of the rules
+// default size, or at least pwSpaciousNearBest of the best size the tighter layouts give.
+// Only a card where the spacious layout would make the text much smaller than necessary
+// (a long static paragraph with several one-line abilities, like Tibalt) gets the tighter
+// layouts.
+const (
+	pwSpaciousMinShare = 0.85
+	pwSpaciousNearBest = 0.90
+)
+
+// pwPreferSpacious reports whether the spacious layout (text size spSize) wins over the
+// tighter layouts (best text size othSize, if othOK) on a card of height h pixels.
+func pwPreferSpacious(spSize, othSize float64, othOK bool, h float64) bool {
+	return !othOK || spSize >= pwSpaciousMinShare*pwSize*h || spSize >= pwSpaciousNearBest*othSize
+}
+
+// pwSearch finds the largest font size at which the spacious layout (spaciousMode: costed
+// blocks at least pwMinBlockH tall) or one of the tighter layouts (text-height blocks with
+// shield centers a shield height plus gap apart, at full size, then with shields shrunk down
+// to pwMinShieldScale) fits. ok is false when no size fits.
+func (e *env) pwSearch(pc *pwCard, spaciousMode bool) (plan pwPlan, ok bool) {
 	W, H := float64(e.w), float64(e.h)
 	measure := e.measurer(fontPlantin)
-	boxTop, boxH := pwTop*H, (pwBottom-pwTop)*H
+	bottom := pwBottom
+	limitBottom := pwBottom * H
+	if pc.bottom != 0 {
+		bottom = pc.bottom
+		limitBottom = hintDividerY() * H
+	}
+	limitBottom -= pwDropPx
+	boxTop, boxH := pwTop*H, (bottom-pwTop)*H
+
+	_, ok = shrinkToFit(pwSize*H, minFontSize, 1, func(sz float64) bool {
+		res := make([]layoutResult, len(pc.blocks))
+		hs := make([]float64, len(pc.blocks))
+		spacious := make([]float64, len(pc.blocks))
+		costed := make([]bool, len(pc.blocks))
+		for i, b := range pc.blocks {
+			res[i] = layoutText(b.paras, layoutParams{
+				Width: b.w * W, Size: sz, FlavorUp: flavorUpFraction * H,
+			}, measure)
+			if !res[i].Fits {
+				return false
+			}
+			hs[i] = res[i].Height
+			spacious[i] = hs[i]
+			if b.cost != "" {
+				costed[i] = true
+				spacious[i] = max(hs[i], pwMinBlockH*H)
+			}
+		}
+		if spaciousMode {
+			tops, fit := pwPlace(spacious, boxTop, boxH, pwGapMin*sz)
+			if !fit {
+				return false
+			}
+			sh := pwCostShieldH * H
+			for i := range tops {
+				if !costed[i] {
+					continue
+				}
+				c := tops[i] + pwTextRaise*sz + spacious[i]/2
+				if c-sh/2 < boxTop-1e-9 || c+sh/2 > limitBottom+1e-9 {
+					return false
+				}
+			}
+			plan = pwPlan{sz, 1, res, spacious, tops}
+			return true
+		}
+		for scale := 1.0; scale >= pwMinShieldScale-1e-9; scale -= pwShieldScaleStep {
+			sh := pwCostShieldH * scale * H
+			tops, fit := pwPlaceCenters(hs, costed, boxTop, boxH, pwGapMin*sz, pwTextRaise*sz,
+				sh+pwCenterGap*H, sh, limitBottom)
+			if fit {
+				plan = pwPlan{sz, scale, res, hs, tops}
+				return true
+			}
+		}
+		return false
+	})
+	return plan, ok
+}
+
+// pwSolve finds the shared font size and places the blocks: the spacious layout if its
+// text is large enough or close to the best (pwPreferSpacious), else the tighter layouts,
+// else (last resort) plain text-height blocks where shields may touch, and then
+// ErrTextOverflow.
+func (e *env) pwSolve(pc *pwCard) (pwPlan, error) {
+	H := float64(e.h)
+	spPlan, spOK := e.pwSearch(pc, true)
+	if spOK && spPlan.size >= pwSpaciousMinShare*pwSize*H {
+		// The tighter layouts cannot win: skip their search.
+		return spPlan, e.err
+	}
+	othPlan, othOK := e.pwSearch(pc, false)
+	if e.err != nil {
+		return pwPlan{}, e.err
+	}
+	switch {
+	case spOK && pwPreferSpacious(spPlan.size, othPlan.size, othOK, H):
+		return spPlan, nil
+	case othOK:
+		return othPlan, nil
+	}
+	// Last resort: text-height blocks, shields may touch.
+	sz, lays, heights, tops, err := e.pwSolvePlain(pc)
+	if err != nil {
+		return pwPlan{}, err
+	}
+	return pwPlan{sz, 1, lays, heights, tops}, nil
+}
+
+// pwPlaceCenters places blocks of the given text heights in the box so that the shields
+// of costed blocks (centered on the block, moved down by shift) are at least dist apart
+// and lie inside [boxTop, limitBottom] (shield height sh), with at least minGap between
+// blocks. Free space is spread evenly above, between and below the blocks when that keeps
+// the constraints.
+func pwPlaceCenters(hs []float64, costed []bool, boxTop, boxH, minGap, shift, dist, sh, limitBottom float64) ([]float64, bool) {
+	n := len(hs)
+	if n == 0 {
+		return nil, true
+	}
+	tops := make([]float64, n)
+	y := boxTop
+	prevCenter := math.Inf(-1)
+	for i := range hs {
+		t := y
+		if costed[i] {
+			t = max(t, boxTop+sh/2-shift-hs[i]/2, prevCenter+dist-shift-hs[i]/2)
+		}
+		tops[i] = t
+		y = t + hs[i] + minGap
+		if costed[i] {
+			prevCenter = t + shift + hs[i]/2
+		}
+	}
+	verify := func(ts []float64) bool {
+		if ts[n-1]+hs[n-1] > boxTop+boxH+1e-9 {
+			return false
+		}
+		for i := range ts {
+			if !costed[i] {
+				continue
+			}
+			c := ts[i] + shift + hs[i]/2
+			if c-sh/2 < boxTop-1e-9 || c+sh/2 > limitBottom+1e-9 {
+				return false
+			}
+		}
+		return true
+	}
+	if !verify(tops) {
+		return nil, false
+	}
+	slack := (boxTop + boxH - tops[n-1] - hs[n-1]) / float64(n+1)
+	spread := make([]float64, n)
+	for i := range tops {
+		spread[i] = tops[i] + slack*float64(i+1)
+	}
+	if verify(spread) {
+		return spread, true
+	}
+	return tops, true
+}
+
+// pwSolvePlain is the last-resort layout: text-height blocks, shields may touch.
+func (e *env) pwSolvePlain(pc *pwCard) (size float64, lays []layoutResult, heights, tops []float64, err error) {
+	W, H := float64(e.w), float64(e.h)
+	measure := e.measurer(fontPlantin)
+	bottom := pwBottom
+	if pc.bottom != 0 {
+		bottom = pc.bottom
+	}
+	boxTop, boxH := pwTop*H, (bottom-pwTop)*H
 
 	layouts := func(size float64) ([]layoutResult, []float64) {
 		res := make([]layoutResult, len(pc.blocks))
@@ -221,13 +417,26 @@ func (e *env) drawPlaneswalker(dst *image.RGBA, pc *pwCard, tex *image.RGBA) err
 		return fit
 	})
 	if e.err != nil {
-		return e.err
+		return 0, nil, nil, nil, e.err
 	}
 	if !ok {
-		return fmt.Errorf("planeswalker abilities: %w", ErrTextOverflow)
+		return 0, nil, nil, nil, fmt.Errorf("planeswalker abilities: %w", ErrTextOverflow)
 	}
-	lays, heights := layouts(size)
-	tops, _ := pwPlace(heights, boxTop, boxH, pwGapMin*size)
+	lays, heights = layouts(size)
+	tops, _ = pwPlace(heights, boxTop, boxH, pwGapMin*size)
+	return size, lays, heights, tops, nil
+}
+
+// drawPlaneswalker lays out and draws the ability blocks, the dividers, the cost shields
+// and the starting loyalty. tex is the rules box texture of the card (the frame image of
+// the rules layer at card size), which fills the shields.
+func (e *env) drawPlaneswalker(dst *image.RGBA, pc *pwCard, tex *image.RGBA) error {
+	W, H := float64(e.w), float64(e.h)
+	plan, err := e.pwSolve(pc)
+	if err != nil {
+		return err
+	}
+	size, lays, heights, tops := plan.size, plan.lays, plan.heights, plan.tops
 	shift := pwTextRaise * size
 
 	drawDividers(dst, pwDividerYs(tops, heights), W, H)
@@ -237,7 +446,7 @@ func (e *env) drawPlaneswalker(dst *image.RGBA, pc *pwCard, tex *image.RGBA) err
 	for i, b := range pc.blocks {
 		bx := b.x * W
 		for _, ln := range lays[i].Lines {
-			lineTop := tops[i] + shift + ln.Y
+			lineTop := tops[i] + shift + (heights[i]-lays[i].Height)/2 + ln.Y
 			for _, it := range ln.Items {
 				x := bx + it.X
 				switch it.Seg.Kind {
@@ -255,7 +464,7 @@ func (e *env) drawPlaneswalker(dst *image.RGBA, pc *pwCard, tex *image.RGBA) err
 			continue
 		}
 		cy := tops[i] + shift + heights[i]/2
-		if err := e.drawCostShield(dst, tex, b.cost, cy, ink); err != nil {
+		if err := e.drawCostShield(dst, tex, b.cost, cy, plan.scale, ink); err != nil {
 			return err
 		}
 	}
@@ -269,14 +478,14 @@ func (e *env) drawPlaneswalker(dst *image.RGBA, pc *pwCard, tex *image.RGBA) err
 
 // drawCostShield draws the ability shield for cost, vertically centered on cy, with the
 // cost centered on its face.
-func (e *env) drawCostShield(dst, tex *image.RGBA, cost string, cy float64, ink color.Color) error {
+func (e *env) drawCostShield(dst, tex *image.RGBA, cost string, cy, scale float64, ink color.Color) error {
 	W, H := float64(e.w), float64(e.h)
-	w, h := pwCostShieldW*W, pwCostShieldH*H
+	w, h := pwCostShieldW*W*scale, pwCostShieldH*H*scale
 	shape := pwShapeFor(cost)
 	cx := pwCostX * W
-	drawShield(dst, tex, shape, cx, cy, w, h)
+	drawShieldScaled(dst, tex, shape, cx, cy, w, h, scale)
 	fx, fy := pwFaceCenter(shape, cx, cy, h)
-	return e.drawCenteredText(dst, pwCostText(e.fonts[fontPlantin], cost), fx, fy, pwShieldFill*w, pwCostSize*H, ink)
+	return e.drawCenteredText(dst, pwCostText(e.fonts[fontPlantin], cost), fx, fy, pwShieldFill*w, pwCostSize*H*scale, ink)
 }
 
 // pwLoyaltyCenter is the center of the starting loyalty shield: the P/T box center,

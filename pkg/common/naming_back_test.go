@@ -49,6 +49,29 @@ func TestCardStemBack(t *testing.T) {
 	}
 }
 
+// The Scryfall back face name wins over the decklist's, also for rows naming only the front.
+func TestCardFileNameBackFace(t *testing.T) {
+	tests := []struct {
+		name     string
+		card     dfcCard
+		backName string
+		want     string
+	}{
+		{"front-only row", dfcCard{"Delver of Secrets", "", "isd", "51"}, "Insectile Aberration", "deck_insectile_aberration_isd_51.png"},
+		{"scryfall name overrides", dfcCard{"Delver of Secrets", "Wrong", "isd", "51"}, "Insectile Aberration", "deck_insectile_aberration_isd_51.png"},
+		{"empty falls back to decklist", dfcCard{"A", "Other", "s", "1"}, "", "deck_other_s_1.png"},
+		{"collision suffix", dfcCard{"Same", "", "s", "1"}, "Same", "deck_same_s_1_back.png"},
+		{"comma and punctuation", dfcCard{"Shatterskull Smashing", "", "znr", "161"}, "Shatterskull, the Hammer Pass", "deck_shatterskull_the_hammer_pass_znr_161.png"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := CardFileNameBackFace("deck", tc.card, tc.backName); got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestIsDoubleFacedLayout(t *testing.T) {
 	tests := []struct {
 		layout string

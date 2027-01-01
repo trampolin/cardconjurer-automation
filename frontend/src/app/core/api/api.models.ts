@@ -44,6 +44,9 @@ export interface CardResult {
   error: string | null;
   imageUrl: string | null;
   thumbnailUrl: string | null;
+  backName: string | null;
+  backImageUrl: string | null;
+  backThumbnailUrl: string | null;
 }
 
 export interface Job {

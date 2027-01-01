@@ -4,7 +4,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { CardEvent, Job } from '../../core/api/api.models';
+import { CardEvent, CardResult, Job } from '../../core/api/api.models';
 import { ApiError, ApiService } from '../../core/api/api.service';
 import { JobEvent, JobEventsService } from '../../core/job-events.service';
 
@@ -51,6 +51,20 @@ export class JobPage {
           else this.error.set(e.message);
         },
       });
+  }
+
+  private readonly flipped = signal<ReadonlySet<number>>(new Set());
+
+  protected showsBack(c: CardResult): boolean {
+    return this.flipped().has(c.index) && !!c.backThumbnailUrl && !!c.backImageUrl;
+  }
+
+  protected toggleFlip(index: number): void {
+    this.flipped.update((s) => {
+      const n = new Set(s);
+      if (!n.delete(index)) n.add(index);
+      return n;
+    });
   }
 
   protected stop(): void {

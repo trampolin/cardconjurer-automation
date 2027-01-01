@@ -354,6 +354,88 @@ describe('JobPage', () => {
     });
   });
 
+  describe('double-faced cards', () => {
+    const dfc = (over = {}) =>
+      makeCard({
+        index: 0,
+        name: 'Delver of Secrets',
+        status: 'rendered',
+        imageUrl: '/i/0',
+        thumbnailUrl: '/t/0',
+        backName: 'Insectile Aberration',
+        backImageUrl: '/b/i/0',
+        backThumbnailUrl: '/b/t/0',
+        ...over,
+      });
+    const load = (cards: ReturnType<typeof makeCard>[]) => {
+      http.expectOne('/api/jobs/j1').flush(makeJob({ cards, total: cards.length }));
+      fixture.detectChanges();
+    };
+    const link = () => q('tile-link') as HTMLAnchorElement;
+    const img = () => el.querySelector('img') as HTMLImageElement;
+    const flip = () => q('flip') as HTMLButtonElement | null;
+
+    it('toggles between front and back and links to the shown face', () => {
+      load([dfc()]);
+      expect(img().getAttribute('src')).toBe('/t/0');
+      expect(link().getAttribute('href')).toBe('/i/0');
+      expect(flip()!.getAttribute('aria-label')).toBe('Show back face');
+      expect(flip()!.title).toBe('Show back face');
+      expect(flip()!.hasAttribute('aria-pressed')).toBeFalse();
+      expect(q('badge')).not.toBeNull();
+
+      flip()!.click();
+      fixture.detectChanges();
+      expect(img().getAttribute('src')).toBe('/b/t/0');
+      expect(img().alt).toBe('Insectile Aberration');
+      expect(link().getAttribute('href')).toBe('/b/i/0');
+      expect(link().getAttribute('target')).toBe('_blank');
+      expect(link().getAttribute('aria-label')).toContain('Insectile Aberration');
+      expect(flip()!.getAttribute('aria-label')).toBe('Show front face');
+      expect(flip()!.title).toBe('Show front face');
+      expect(flip()!.hasAttribute('aria-pressed')).toBeFalse();
+      expect(q('badge')).not.toBeNull();
+
+      flip()!.click();
+      fixture.detectChanges();
+      expect(img().getAttribute('src')).toBe('/t/0');
+      expect(link().getAttribute('href')).toBe('/i/0');
+    });
+
+    it('keeps flip state per tile and the button is not inside the link', () => {
+      load([dfc(), dfc({ index: 1, name: 'Other' })]);
+      const buttons = el.querySelectorAll<HTMLButtonElement>('[data-testid="flip"]');
+      expect(buttons[0].closest('a')).toBeNull();
+      buttons[0].click();
+      fixture.detectChanges();
+      const imgs = el.querySelectorAll('img');
+      expect(imgs[0].getAttribute('src')).toBe('/b/t/0');
+      expect(imgs[1].getAttribute('src')).toBe('/t/0');
+    });
+
+    it('shows no flip button without a back', () => {
+      load([makeCard({ index: 0, status: 'rendered', imageUrl: '/i/0', thumbnailUrl: '/t/0' })]);
+      expect(flip()).toBeNull();
+      expect(link().getAttribute('href')).toBe('/i/0');
+    });
+
+    it('adds the flip button when a card event delivers back URLs', () => {
+      load([makeCard({ index: 0 })]);
+      expect(flip()).toBeNull();
+      const job = makeJob();
+      sources[0].emit('card', {
+        card: dfc(),
+        summary: { ...job.summary, rendered: 1, pending: 0 },
+        state: 'running',
+      });
+      fixture.detectChanges();
+      expect(flip()).not.toBeNull();
+      flip()!.click();
+      fixture.detectChanges();
+      expect(link().getAttribute('href')).toBe('/b/i/0');
+    });
+  });
+
   it('closes the event source on destroy', () => {
     http.expectOne('/api/jobs/j1').flush(makeJob());
     fixture.destroy();

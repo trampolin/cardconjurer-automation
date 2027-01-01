@@ -39,10 +39,23 @@ func (c tcard) GetSet() string             { return c.set }
 func (c tcard) GetCollectorNumber() string { return c.cn }
 
 func sfCard(c tcard, layout string) scryfall.Card {
-	return scryfall.Card{
+	sc := scryfall.Card{
 		ID: "id-" + c.set + c.cn, Name: c.front, Layout: layout, Set: c.set, CollectorNumber: c.cn,
 		TypeLine: "Creature — Elf", Colors: []string{"G"}, Artist: "Someone",
 	}
+	if layout == "transform" || layout == "modal_dfc" {
+		// Scryfall's back face name is always "Insectile Aberration" here, whatever
+		// the decklist row says.
+		sc.Name = c.front + " // Insectile Aberration"
+		sc.TypeLine, sc.Colors = "", nil
+		sc.CardFaces = []scryfall.CardFace{
+			{Name: c.front, TypeLine: "Creature — Human Wizard", Colors: []string{"U"}, Artist: "A",
+				ImageURIs: &scryfall.ImageURIs{ArtCrop: "https://cards.scryfall.io/art_crop/front/x.jpg"}},
+			{Name: "Insectile Aberration", TypeLine: "Creature — Human Insect", Colors: []string{"U"}, Artist: "A",
+				ImageURIs: &scryfall.ImageURIs{ArtCrop: "https://cards.scryfall.io/art_crop/back/x.jpg"}},
+		}
+	}
+	return sc
 }
 
 // fakeSource implements scryfall.Source.
@@ -55,6 +68,8 @@ type fakeSource struct {
 	lookupFn func(ctx context.Context, ids []scryfall.Identifier) (scryfall.LookupResult, error)
 
 	artCalls atomic.Int32
+	artURLs  []*scryfall.ImageURIs
+	artNames []string
 	art      image.Image
 	artErr   error
 	artFn    func(ctx context.Context) (image.Image, string, error)
@@ -96,13 +111,20 @@ func (f *fakeSource) Lookup(ctx context.Context, ids []scryfall.Identifier) (scr
 	return res, nil
 }
 
-func (f *fakeSource) ArtCrop(ctx context.Context, _ scryfall.Card) (image.Image, string, error) {
+func (f *fakeSource) ArtCrop(ctx context.Context, card scryfall.Card) (image.Image, string, error) {
 	f.artCalls.Add(1)
+	f.mu.Lock()
+	f.artURLs = append(f.artURLs, card.ImageURIs)
+	f.artNames = append(f.artNames, card.Name)
+	f.mu.Unlock()
 	if f.artFn != nil {
 		return f.artFn(ctx)
 	}
 	if f.artErr != nil {
 		return nil, "", f.artErr
+	}
+	if card.ImageURIs != nil && strings.Contains(card.ImageURIs.ArtCrop, "/back/") {
+		return solid(color.RGBA{0, 255, 0, 255}), "/cache/back.jpg", nil
 	}
 	return f.art, "/cache/art.jpg", nil
 }
@@ -176,8 +198,10 @@ func newEnv(t *testing.T, cards []tcard, mod func(*Config)) *env {
 func (e *env) front(c tcard) string {
 	return filepath.Join(e.outDir, common.CardFileName(e.project, c))
 }
-func (e *env) back(c tcard) string {
-	return filepath.Join(e.outDir, common.CardFileNameBack(e.project, c))
+
+// backNamed is the back file of c for the Scryfall back face name.
+func (e *env) backNamed(c tcard, name string) string {
+	return filepath.Join(e.outDir, common.CardFileNameBackFace(e.project, c, name))
 }
 
 func touch(t *testing.T, path string) {
@@ -274,6 +298,7 @@ func TestRunRendersAndDeduplicatesLookup(t *testing.T) {
 
 func TestSkipExisting(t *testing.T) {
 	delver := tcard{front: "Delver of Secrets", back: "Insectile Aberration", set: "isd", cn: "51"}
+	delverFrontOnly := tcard{front: "Delver of Secrets", set: "isd", cn: "51"}
 	tests := []struct {
 		name        string
 		skip        bool
@@ -287,13 +312,16 @@ func TestSkipExisting(t *testing.T) {
 		wantRenders int
 		wantErr     error
 	}{
-		{name: "no back, front exists", skip: true, card: elves, layout: "normal", frontExists: true, want: report.StatusSkipped},
+		{name: "no back, front exists", skip: true, card: elves, layout: "normal", frontExists: true, want: report.StatusSkipped, wantLookups: 1},
 		{name: "no back, front missing", skip: true, card: elves, layout: "normal", want: report.StatusRendered, wantLookups: 1, wantRenders: 1},
 		{name: "skip disabled", card: elves, layout: "normal", frontExists: true, want: report.StatusRendered, wantLookups: 1, wantRenders: 1},
-		{name: "both exist", skip: true, card: delver, layout: "transform", frontExists: true, backExists: true, want: report.StatusSkipped, wantBack: true},
+		{name: "both exist", skip: true, card: delver, layout: "transform", frontExists: true, backExists: true, want: report.StatusSkipped, wantBack: true, wantLookups: 1},
+		{name: "both exist, row names only the front", skip: true, card: delverFrontOnly, layout: "transform", frontExists: true, backExists: true, want: report.StatusSkipped, wantBack: true, wantLookups: 1},
 		{name: "front only, no printed back", skip: true, card: delver, layout: "adventure", frontExists: true, want: report.StatusSkipped, wantLookups: 1},
-		{name: "front only, double faced", skip: true, card: delver, layout: "transform", frontExists: true, want: report.StatusFailed, wantLookups: 1, wantErr: render.ErrUnsupported},
-		{name: "nothing exists, double faced", skip: true, card: delver, layout: "transform", want: report.StatusFailed, wantLookups: 1, wantErr: render.ErrUnsupported},
+		{name: "front only, double faced: renders both", skip: true, card: delver, layout: "transform", frontExists: true, want: report.StatusRendered, wantBack: true, wantLookups: 1, wantRenders: 2},
+		{name: "back only, double faced: renders both", skip: true, card: delver, layout: "transform", backExists: true, want: report.StatusRendered, wantBack: true, wantLookups: 1, wantRenders: 2},
+		{name: "nothing exists, double faced", skip: true, card: delver, layout: "transform", want: report.StatusRendered, wantBack: true, wantLookups: 1, wantRenders: 2},
+		{name: "unsupported layout, nothing exists", skip: true, card: delver, layout: "split", want: report.StatusFailed, wantLookups: 1, wantErr: render.ErrUnsupported},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -304,12 +332,15 @@ func TestSkipExisting(t *testing.T) {
 				touch(t, e.front(tc.card))
 			}
 			if tc.backExists {
-				touch(t, e.back(tc.card))
+				touch(t, e.backNamed(tc.card, "Insectile Aberration"))
 			}
 			res := e.run(t, context.Background(), 1)
 			r := status(t, res, tc.card.GetFullName(), tc.want)
 			if r.HasBack != tc.wantBack {
 				t.Errorf("HasBack = %v, want %v", r.HasBack, tc.wantBack)
+			}
+			if tc.wantBack && r.BackName != "Insectile Aberration" {
+				t.Errorf("BackName = %q", r.BackName)
 			}
 			if len(e.src.lookups) != tc.wantLookups {
 				t.Errorf("lookups = %d, want %d", len(e.src.lookups), tc.wantLookups)

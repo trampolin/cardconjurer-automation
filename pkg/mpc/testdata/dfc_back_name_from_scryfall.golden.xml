@@ -1,0 +1,26 @@
+<order>
+  <details>
+    <quantity>1</quantity>
+    <bracket>18</bracket>
+    <stock>(S30) Standard Smooth</stock>
+    <foil>false</foil>
+  </details>
+  <fronts>
+    <card>
+      <id>/abs/cards/proj_delver_of_secrets_isd_51.png</id>
+      <slots>0</slots>
+      <name>proj_delver_of_secrets_isd_51.png</name>
+      <query>Delver of Secrets</query>
+      <sourceType>Local File</sourceType>
+    </card>
+  </fronts>
+  <backs>
+    <card>
+      <id>/abs/cards/proj_insectile_aberration_isd_51.png</id>
+      <slots>0</slots>
+      <name>proj_insectile_aberration_isd_51.png</name>
+      <query>Insectile Aberration</query>
+      <sourceType>Local File</sourceType>
+    </card>
+  </backs>
+</order>

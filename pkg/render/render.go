@@ -46,6 +46,10 @@ func (r *Renderer) Render(c Card, art image.Image, opts ...Option) (*image.RGBA,
 		return nil, fmt.Errorf("card %q has no type line: %w", c.Name, ErrInvalidCard)
 	}
 
+	if err := c.Face.validate(); err != nil {
+		return nil, fmt.Errorf("card %q: %w", c.Name, err)
+	}
+
 	spec, err := selectFrame(c)
 	if err != nil {
 		return nil, fmt.Errorf("card %q: %w", c.Name, err)
@@ -104,6 +108,18 @@ func (r *Renderer) Render(c Card, art image.Image, opts ...Option) (*image.RGBA,
 	}
 	if isBasic {
 		if err := r.drawBasicSymbol(card, basicSym); err != nil {
+			return nil, fmt.Errorf("card %q: %w", c.Name, err)
+		}
+	}
+	if c.Face.hasMarker() {
+		costW, err := limitTitle(e, text, c.Face, strings.TrimSpace(c.ManaCost))
+		if err != nil {
+			return nil, fmt.Errorf("card %q: %w", c.Name, err)
+		}
+		drawFaceMarker(card, c.Face, costW)
+	}
+	if c.Face.hasHint() {
+		if err := e.drawFaceHint(card, c.Face); err != nil {
 			return nil, fmt.Errorf("card %q: %w", c.Name, err)
 		}
 	}
@@ -193,7 +209,11 @@ func buildTexts(c Card, o options, spec frameSpec, basic bool) ([]fieldText, err
 	if err != nil {
 		return nil, err
 	}
-	add(fieldStyle{box: titleBox, size: titleSize, font: fontGoudy, color: light,
+	tBox := titleBox
+	if c.Face.hasMarker() {
+		tBox = faceTitleBox(c.Face)
+	}
+	add(fieldStyle{box: tBox, size: titleSize, font: fontGoudy, color: light,
 		shadowX: 0.002, shadowY: 0.0015, oneLine: true}, title)
 
 	typ, err := one(curlyQuotes(c.TypeLine), false)
@@ -212,7 +232,11 @@ func buildTexts(c Card, o options, spec frameSpec, basic bool) ([]fieldText, err
 			return nil, err
 		}
 		if len(rules) > 0 {
-			add(fieldStyle{box: rulesBox, size: rulesSize, font: fontPlantin, color: black}, rules)
+			rBox := rulesBox
+			if c.Face.hasHint() {
+				rBox = hintRulesBox()
+			}
+			add(fieldStyle{box: rBox, size: rulesSize, font: fontPlantin, color: black}, rules)
 		}
 	}
 

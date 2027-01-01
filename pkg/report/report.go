@@ -34,6 +34,10 @@ type Result struct {
 	// image exists (rendered now or found with --skip-existing). Only meaningful
 	// for available results.
 	HasBack bool
+	// BackName is the back face name from Scryfall when HasBack is set. It is
+	// the single source of the back file name (common.CardFileNameBackFace) for
+	// pkg/mpc and pkg/api; empty means "use the decklist's back name".
+	BackName string
 }
 
 // Available reports whether the card file exists and belongs in the XML order.

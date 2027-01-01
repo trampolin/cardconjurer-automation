@@ -158,6 +158,8 @@ func (a *Api) Handler() http.Handler {
 	r.Post("/api/jobs/{id}/stop", a.handleStop)
 	r.Get("/api/jobs/{id}/cards/{index}/image", a.handleCardImage)
 	r.Get("/api/jobs/{id}/cards/{index}/thumbnail", a.handleCardThumbnail)
+	r.Get("/api/jobs/{id}/cards/{index}/back/image", a.handleCardBackImage)
+	r.Get("/api/jobs/{id}/cards/{index}/back/thumbnail", a.handleCardBackThumbnail)
 	r.Get("/api/jobs/{id}/order.xml", a.handleOrderXML)
 	r.NotFound(func(w http.ResponseWriter, req *http.Request) {
 		if isAPIPath(req.URL.Path) {

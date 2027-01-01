@@ -17,7 +17,7 @@ for decisions and phases.
 | 3. Remove `pkg/cardconjurer`, chromedp, `--base-url`, `--headless` | done (2026-12-31): package, `cardconjurer-ui` skill, chromedp deps and the old mana glyphs removed; `pkg/api` decoupled |
 | 4. Fidelity iterations | not started |
 | 5. PDF sheets (`pkg/sheet`) | not started |
-| 6. More layouts (DFC, split, adventure, hybrid, planeswalker, set symbol) | in progress: planeswalkers (layout `normal`) done 2026-12-31; inventory of all uncovered layouts and symbols in `docs/special-layouts.md` |
+| 6. More layouts (DFC, split, adventure, hybrid, planeswalker, set symbol) | in progress: planeswalkers (layout `normal`) done 2026-12-31; double-faced cards (`transform`, `modal_dfc`, incl. planeswalker faces) done 2027-01-01 (`docs/design-renderer.md`, "Double-faced cards"); inventory of all uncovered layouts and symbols in `docs/special-layouts.md` |
 
 The chromedp-specific items (#25, #30-#33, #35-#37) were dropped with
 `pkg/cardconjurer` in phase 3 (#30, the back-name search mismatch, is obsolete: the
@@ -38,6 +38,7 @@ pipeline.
 | 45 | L | Basic-land glyph fill colors for W/U/B/R/C were picked by the backend from the land frames, only Forest (G) was compared with a real 7ED card. Check against real 7ED Plains/Island/Swamp/Mountain scans. | `pkg/render/basic.go` (`basicGlyphColors`) |
 | 65 | L | Dungeons, Attractions and sticker sheets have Scryfall layout `normal`, so they do not fail clearly as `docs/design-renderer.md` intends: they render as normal cards (room map, attraction lights and sticker layout missing). Should fail with `ErrUnsupported` until supported (`docs/special-layouts.md`, section B). Planeswalkers, the original M case, are supported since 2026-12-31. | `pkg/scryfall/card.go` (`ToRenderCard`) |
 | 66 | L | `{P}` is Scryfall's Bloomburrow pawprint, but `symbolKey` maps it to `p.svg`, the generic Phyrexian glyph; wrong symbol, no error. `{PW}` and `{½}` have files (`planeswalker.svg`, `half.svg`) but no mapping. Full list in `docs/special-layouts.md`. | `pkg/render/richtext.go` (`symbolKey`) |
+| 67 | L | `go test -race ./...` times out in `pkg/render` after the default 10 minutes (seen 2026-12-31 in `TestConcurrentMixedOptionsDeterministic`, which was still rasterizing SVG masks, not deadlocked). The race detector makes the golden and concurrency tests very slow. Plain `go test ./...` is fine. Options: `testing.Short()` skips for the heavy goldens under race, fewer cards in the concurrency test, or document `-timeout 30m` for race runs. | `pkg/render/*_test.go` |
 
 ## Scryfall client (`pkg/scryfall`)
 
@@ -58,8 +59,14 @@ Added 2026-12-31 (reviewed, one fix round, live-checked with 3 cards).
 | 54 | L | The run wiring was extracted into `pkg/runner` (tested); `run()` in `main.go` itself (flag handling, logger, signal setup) is still untested as a whole. | `main.go` |
 | 55 | L | `art_crop` fallback is about 626 px wide and visibly soft when scaled to the 1255 px art box. Custom artwork stays PNG-only (`pkg/artwork`); consider JPEG/WebP custom art. | `pkg/pipeline`, `pkg/artwork` |
 | 20 | L | Two-stage Ctrl+C (first graceful, second hard) is unit-tested only (`watchSignals`, `Pipeline.Stop`, context cancel). Not verified in a real CLI run that a graceful stop finishes the in-flight cards and still writes the XML, and that a hard stop exits promptly. Needs a manual run by the human (agents cannot send signals). Was M while it covered real Chrome; L since phase 3. | `main.go`, `pkg/pipeline/pipeline.go` |
-| 27 | L | `--skip-existing`: when both face files of a " // " card already exist, the back is trusted from disk (`HasBack: true`) without a Scryfall lookup or layout check. A stray back PNG for a split/adventure card would be put in `<backs>`. | `pkg/pipeline/pipeline.go` (`planSkip`) |
-| 29 | L | `--skip-existing`: a split/adventure/flip " // " row with an existing front and no back file is not decided by `planSkip`; it goes into the Scryfall batch lookup on every run and is skipped in `process` by layout. Cheap now (batched, card JSON cached 7 days), so only worth changing if runs get slow. | `pkg/pipeline/pipeline.go` (`planSkip`, `process`) |
+| 67 | L | DFC write order is back first, then front. If the back write succeeds and the front write fails, a stray back PNG stays in `cards/`. Harmless (a missing front means the card is re-rendered next time), but not cleaned up. | `pkg/pipeline/pipeline.go` (`process`) |
+| 68 | L | `--skip-existing` with a failed Scryfall lookup and an existing front falls back to the old trust-the-disk skip; the card is reported as `skipped` and the lookup failure is only logged as a warning, not shown in the summary. | `pkg/pipeline/pipeline.go` (`resolve`, `fallbackSkip`) |
+| 69 | L | `common.CardFileNameBack` / `CardStemBack` (CSV back name) are no longer used in production code since the Scryfall back face name became the source of truth (`CardFileNameBackFace`); remove or keep for tests only. | `pkg/common/naming.go` |
+| 70 | L | Skills `mpc-autofill-xml`, `render-7ed` and `decklist-formats` (`.opencode/skills/`) still describe the CSV back name rule, `ToRenderCard` as the only mapping and DFCs as unsupported; `render-7ed` also says the `pkg/render` race run takes 6-9 minutes (now about 15 minutes, needs `-timeout 40m`) and lacks `render.Face`, the INR markers, the MDFC hint and the planeswalker spacing modes (`pwSolve`). Update after the DFC change is committed. | `.opencode/skills/` |
+| 71 | L | `--skip-existing` offline fallback (lookup failed, front exists): a DFC row naming only the front is reported without its back (`HasBack=false`), because the back file name comes from Scryfall. The XML then lacks the back and the UI shows no flip button. Could read `card_faces[1].name` from a stale cache entry. | `pkg/pipeline/pipeline.go` (`fallbackSkip`) |
+| 72 | L | When the CSV back name differs from Scryfall's, an earlier back PNG under the CSV name stays orphaned in `cards/`. | `pkg/pipeline/pipeline.go` |
+| 73 | L | Day/night marker detection uses the `Werewolf` subtype or `Daybound`/`Nightbound` only. Older sun/moon transform cards that are neither (e.g. Arlinn Kord // Arlinn, Embraced by the Moon, soi) get the INR triangle, although the printed card has a sun and moon. Consistent with the user's decision; revisit if wanted (Scryfall `frame_effects: sunmoondfc` would be a possible signal). | `pkg/scryfall/card.go` (`isDayNight`) |
+| 74 | L | MDFC ▶/◀ markers are small and the dark outline takes up a fair part of the fill at print size. Possible later tweak (thinner outline or slightly larger). | `pkg/render/dfcmarker.go` |
 
 ## Naming and MPC order (Go)
 
@@ -79,7 +86,6 @@ server and browser (needs the human: `go run . serve` + `npm start`, or a built
 | # | Sev | Issue | Where |
 |---|---|---|---|
 | 56 | L | No artwork upload in the UI: custom artworks must be copied into `projects/<project>/artworks/` by hand, then the run repeated. | `pkg/api`, `frontend/` |
-| 57 | L | Results page shows front faces only; backs (`HasBack`, only possible with skip-existing) have no image URL. | `pkg/api` (`CardResult`) |
 | 58 | L | `--frontend-dir` defaults to a CWD-relative path (`frontend/dist/frontend/browser`); `go:embed` of the dist would remove that but needs the frontend built before `go build`. | `main.go` (`serve`) |
 | 59 | L | `pkg/pipeline.Config.Render` takes no context, so a hard stop (server shutdown) only takes effect between cards. Fine for the current renderer speed. | `pkg/pipeline` |
 | 60 | L | Toolbar title does not link back to `/`. | `frontend/src/app/components/base-layout` |

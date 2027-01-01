@@ -123,8 +123,10 @@ func (p *Pipeline) frontPath(c common.CardInfo) string {
 	return filepath.Join(p.config.OutputFolder, common.CardFileName(p.config.ProjectName, c))
 }
 
-func (p *Pipeline) backPath(c common.CardInfo) string {
-	return filepath.Join(p.config.OutputFolder, common.CardFileNameBack(p.config.ProjectName, c))
+// backPath is the back face file; backName is the Scryfall back face name (see
+// backFaceName), the single source of the back file name.
+func (p *Pipeline) backPath(c common.CardInfo, backName string) string {
+	return filepath.Join(p.config.OutputFolder, common.CardFileNameBackFace(p.config.ProjectName, c, backName))
 }
 
 func fileExists(path string) bool {
@@ -132,21 +134,44 @@ func fileExists(path string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// planSkip decides, without Scryfall data, whether a card is already done.
-// A row with a back name and an existing front but no back file needs the
-// layout, so it is not decided here (see process).
-func (p *Pipeline) planSkip(c common.CardInfo) (Result, bool) {
+// backFaceName returns the name of the back face of a double-faced card: the
+// Scryfall back face name (card_faces[1]), else, if Scryfall lists no two faces,
+// the decklist's back name. It is "" for single-faced layouts.
+func backFaceName(data scryfall.Card, c common.CardInfo) string {
+	if !common.IsDoubleFacedLayout(data.Layout) {
+		return ""
+	}
+	if len(data.CardFaces) >= 2 && data.CardFaces[1].Name != "" {
+		return data.CardFaces[1].Name
+	}
+	return c.GetNameBack()
+}
+
+// fallbackSkip is the decision for a card without usable Scryfall data (failed or
+// interrupted lookup): with --skip-existing and an existing front, trust the disk
+// so offline re-runs and stops keep finished rows. A decklist back name with an
+// existing back file keeps the back. Limit (backlog #71): a row naming only the
+// front cannot find its back without Scryfall's back face name, so such a DFC is
+// skipped without a back. Not used for printings Scryfall reports as not found.
+func (p *Pipeline) fallbackSkip(c common.CardInfo) (Result, bool) {
 	if !p.config.SkipExisting || !fileExists(p.frontPath(c)) {
 		return Result{}, false
 	}
-	switch {
-	case c.GetNameBack() == "":
-		return Result{Card: c, Status: report.StatusSkipped}, true
-	case fileExists(p.backPath(c)):
-		// Both files exist: trust the disk, the layout is not re-checked (backlog #27).
-		return Result{Card: c, Status: report.StatusSkipped, HasBack: true}, true
+	if b := c.GetNameBack(); b != "" && fileExists(p.backPath(c, b)) {
+		return Result{Card: c, Status: report.StatusSkipped, HasBack: true, BackName: b}, true
 	}
-	return Result{}, false
+	return Result{Card: c, Status: report.StatusSkipped}, true
+}
+
+// notProcessedResult is the result of a card that was never started and has no
+// Scryfall data (failed or interrupted lookup): not
+// processed, except that with --skip-existing a row whose files already exist
+// counts as skipped (fallbackSkip), so it stays in the XML and the grid.
+func (p *Pipeline) notProcessedResult(c common.CardInfo, err error) Result {
+	if r, ok := p.fallbackSkip(c); ok {
+		return r
+	}
+	return Result{Card: c, Status: report.StatusNotProcessed, Err: err}
 }
 
 type job struct {
@@ -159,18 +184,12 @@ type job struct {
 func (p *Pipeline) Run(ctx context.Context) {
 	defer close(p.outputChan)
 
-	var need []common.CardInfo
-	for _, c := range p.cards {
-		if r, done := p.planSkip(c); done {
-			p.logger.Infow("Card exists, skipping", "card", c.GetFullName())
-			p.outputChan <- r
-			continue
-		}
-		need = append(need, c)
-	}
-	if len(need) == 0 {
+	// Every card goes through the (batched, cached) Scryfall lookup, also with
+	// --skip-existing: only the layout tells whether a card has a back.
+	if len(p.cards) == 0 {
 		return
 	}
+	need := p.cards
 
 	jobs := p.resolve(ctx, need)
 
@@ -208,7 +227,7 @@ dispatch:
 	wg.Wait()
 
 	for _, j := range jobs[next:] {
-		p.outputChan <- Result{Card: j.card, Status: report.StatusNotProcessed, Err: ctx.Err()}
+		p.outputChan <- p.notDispatchedResult(j, ctx.Err())
 	}
 	p.logger.Info("All workers have finished their work.")
 }
@@ -245,9 +264,6 @@ func (p *Pipeline) resolve(ctx context.Context, need []common.CardInfo) []job {
 
 	interrupted := lookupErr != nil
 	cancelErr := ctx.Err() // nil for a graceful Stop
-	notProcessed := func(c common.CardInfo) {
-		p.outputChan <- Result{Card: c, Status: report.StatusNotProcessed, Err: cancelErr}
-	}
 	notFound := make(map[scryfall.Identifier]bool, len(res.NotFound))
 	for _, id := range res.NotFound {
 		notFound[id.Key()] = true
@@ -264,15 +280,24 @@ func (p *Pipeline) resolve(ctx context.Context, need []common.CardInfo) []job {
 		_, failed := res.Failed[k]
 		switch {
 		case failed && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)):
-			notProcessed(c)
+			p.outputChan <- p.notProcessedResult(c, cancelErr)
 			continue
-		case failed || notFound[k] || !interrupted:
+		case notFound[k]:
+			// Scryfall does not know the printing: failed, even when a front file exists.
+			p.logger.Errorw("Card lookup failed", "card", c.GetFullName(), "error", err)
+			p.outputChan <- Result{Card: c, Status: report.StatusFailed, Err: fmt.Errorf("card %q: %w", c.GetFullName(), err)}
+		case failed || !interrupted:
 			// Definite result: final even when the run is stopped or cancelled.
+			if r, ok := p.fallbackSkip(c); ok {
+				p.logger.Warnw("Card lookup failed, skipping because the front file exists", "card", c.GetFullName(), "error", err)
+				p.outputChan <- r
+				continue
+			}
 			p.logger.Errorw("Card lookup failed", "card", c.GetFullName(), "error", err)
 			p.outputChan <- Result{Card: c, Status: report.StatusFailed, Err: fmt.Errorf("card %q: %w", c.GetFullName(), err)}
 		default:
 			// No entry: the interrupted lookup never resolved it.
-			notProcessed(c)
+			p.outputChan <- p.notProcessedResult(c, cancelErr)
 		}
 	}
 	return jobs
@@ -289,7 +314,7 @@ func (p *Pipeline) runWorker(ctx context.Context, id int, cardsChan <-chan job) 
 			}
 			// A card may be handed over in the same instant a stop is requested.
 			if ctx.Err() != nil || p.stopped() {
-				p.outputChan <- Result{Card: j.card, Status: report.StatusNotProcessed, Err: ctx.Err()}
+				p.outputChan <- p.notDispatchedResult(j, ctx.Err())
 				continue
 			}
 			logger := p.logger.With("worker_id", id, "card", j.card.GetFullName())
@@ -302,56 +327,116 @@ func (p *Pipeline) runWorker(ctx context.Context, id int, cardsChan <-chan job) 
 				logger.Errorw("Card failed", "error", err)
 				p.outputChan <- Result{Card: j.card, Status: report.StatusFailed, Err: err}
 			default:
-				p.outputChan <- Result{Card: j.card, Status: out.Status, HasBack: out.HasBack}
+				p.outputChan <- Result{Card: j.card, Status: out.Status, HasBack: out.HasBack, BackName: out.BackName}
 			}
 		}
 	}
 }
 
 type outcome struct {
-	Status  report.Status
-	HasBack bool
+	Status   report.Status
+	HasBack  bool
+	BackName string
+}
+
+// existingOutcome is the data-aware skip-existing decision for a resolved card:
+// skipped when SkipExisting is on and the front exists, for a double-faced card
+// only when the back (named by Scryfall's back face) exists too.
+func (p *Pipeline) existingOutcome(j job) (outcome, bool) {
+	if !p.config.SkipExisting || !fileExists(p.frontPath(j.card)) {
+		return outcome{}, false
+	}
+	if !common.IsDoubleFacedLayout(j.data.Layout) {
+		return outcome{Status: report.StatusSkipped}, true
+	}
+	backName := backFaceName(j.data, j.card)
+	if backName != "" && fileExists(p.backPath(j.card, backName)) {
+		return outcome{Status: report.StatusSkipped, HasBack: true, BackName: backName}, true
+	}
+	return outcome{}, false
+}
+
+// notDispatchedResult is the result of a resolved card that was never started
+// (stop or cancel): skipped when existingOutcome says it is complete on disk,
+// else not processed.
+func (p *Pipeline) notDispatchedResult(j job, err error) Result {
+	if out, ok := p.existingOutcome(j); ok {
+		return Result{Card: j.card, Status: out.Status, HasBack: out.HasBack, BackName: out.BackName}
+	}
+	return Result{Card: j.card, Status: report.StatusNotProcessed, Err: err}
 }
 
 func (p *Pipeline) process(ctx context.Context, logger *zap.SugaredLogger, j job) (outcome, error) {
 	front := p.frontPath(j.card)
-
-	// Row with a back name, existing front, no back file: the layout decides.
-	if p.config.SkipExisting && j.card.GetNameBack() != "" && fileExists(front) &&
-		!common.IsDoubleFacedLayout(j.data.Layout) {
-		logger.Infow("Front exists and the card has no printed back, skipping", "layout", j.data.Layout)
-		return outcome{Status: report.StatusSkipped}, nil
+	doubleFaced := common.IsDoubleFacedLayout(j.data.Layout)
+	backName := backFaceName(j.data, j.card)
+	if doubleFaced && backName != "" {
+		if csv := j.card.GetNameBack(); csv != "" && common.SanitizeName(csv) != common.SanitizeName(backName) {
+			logger.Warnw("Decklist back name differs from Scryfall, using Scryfall's",
+				"decklistBack", csv, "scryfallBack", backName)
+		}
+	}
+	var back string
+	if doubleFaced && backName != "" {
+		back = p.backPath(j.card, backName)
 	}
 
-	rc, err := scryfall.ToRenderCard(j.data)
+	if out, ok := p.existingOutcome(j); ok {
+		logger.Infow("Front (and back) exist, skipping", "layout", j.data.Layout)
+		return out, nil
+	}
+
+	faces, err := scryfall.ToRenderFaces(j.data)
 	if err != nil {
 		return outcome{}, fmt.Errorf("card %q: %w", j.card.GetFullName(), err)
 	}
-	rc.BottomLine = p.config.BottomLine
 
-	art, err := p.loadArt(ctx, logger, j)
-	if err != nil {
-		return outcome{}, fmt.Errorf("card %q: %w", j.card.GetFullName(), err)
-	}
-	if err := ctx.Err(); err != nil {
-		return outcome{}, fmt.Errorf("card %q: %w", j.card.GetFullName(), err)
+	// Render every face in memory first; files are written only when all faces
+	// rendered.
+	imgs := make([]*image.RGBA, len(faces))
+	for i := range faces {
+		faces[i].BottomLine = p.config.BottomLine
+		art, err := p.loadArt(ctx, logger, j, i, faces[i].Name)
+		if err != nil {
+			return outcome{}, fmt.Errorf("card %q: %w", j.card.GetFullName(), err)
+		}
+		if err := ctx.Err(); err != nil {
+			return outcome{}, fmt.Errorf("card %q: %w", j.card.GetFullName(), err)
+		}
+		imgs[i], err = p.render(faces[i], art, p.renderOpts...)
+		if err != nil {
+			return outcome{}, fmt.Errorf("card %q: render %q: %w", j.card.GetFullName(), faces[i].Name, err)
+		}
 	}
 
-	img, err := p.render(rc, art, p.renderOpts...)
-	if err != nil {
-		return outcome{}, fmt.Errorf("card %q: render: %w", j.card.GetFullName(), err)
+	// The back goes first: an existing front then implies the back was written.
+	if len(imgs) == 2 {
+		if back == "" { // cannot happen: two faces only for double-faced layouts
+			return outcome{}, fmt.Errorf("card %q: no back face name", j.card.GetFullName())
+		}
+		if err := writePNGAtomic(back, imgs[1], png.Encode); err != nil {
+			return outcome{}, fmt.Errorf("card %q: back: %w", j.card.GetFullName(), err)
+		}
 	}
-	if err := writePNGAtomic(front, img, png.Encode); err != nil {
+	if err := writePNGAtomic(front, imgs[0], png.Encode); err != nil {
+		if len(imgs) == 2 {
+			logger.Errorw("Front write failed after the back was written: a new back now sits next to an old or missing front",
+				"back", back, "front", front, "error", err)
+		}
 		return outcome{}, fmt.Errorf("card %q: %w", j.card.GetFullName(), err)
 	}
-	logger.Infow("Card rendered", "file", front)
-	return outcome{Status: report.StatusRendered}, nil
+	logger.Infow("Card rendered", "file", front, "back", back)
+	return outcome{Status: report.StatusRendered, HasBack: len(imgs) == 2, BackName: backName}, nil
 }
 
-// loadArt returns the custom artwork if there is one, else the Scryfall
-// art_crop. There is no grey fallback: a card without art fails.
-func (p *Pipeline) loadArt(ctx context.Context, logger *zap.SugaredLogger, j job) (image.Image, error) {
-	face := j.card.GetNameFront()
+// loadArt returns the custom artwork of face i (by face name) if there is one,
+// else the Scryfall art_crop of that face. There is no grey fallback: a card
+// without art fails. For single-faced cards the decklist front name is used.
+func (p *Pipeline) loadArt(ctx context.Context, logger *zap.SugaredLogger, j job, i int, faceName string) (image.Image, error) {
+	face := faceName
+	if len(j.data.CardFaces) == 0 || !common.IsDoubleFacedLayout(j.data.Layout) {
+		face = j.card.GetNameFront()
+	}
 	path, sanitized, err := artwork.Find(p.config.ArtworkFolder, face)
 	if err != nil {
 		return nil, fmt.Errorf("find artwork: %w", err)
@@ -364,9 +449,16 @@ func (p *Pipeline) loadArt(ctx context.Context, logger *zap.SugaredLogger, j job
 		logger.Infow("Using custom artwork", "file", path, "sanitizedMatch", sanitized)
 		return img, nil
 	}
-	img, cachePath, err := p.config.Scryfall.ArtCrop(ctx, j.data)
+	artCard := j.data
+	if common.IsDoubleFacedLayout(j.data.Layout) {
+		artCard, err = scryfall.FaceArtCard(j.data, i)
+		if err != nil {
+			return nil, fmt.Errorf("no custom artwork for %q and %w", face, err)
+		}
+	}
+	img, cachePath, err := p.config.Scryfall.ArtCrop(ctx, artCard)
 	if err != nil {
-		return nil, fmt.Errorf("no custom artwork and Scryfall art_crop failed: %w", err)
+		return nil, fmt.Errorf("no custom artwork for %q and Scryfall art_crop failed: %w", face, err)
 	}
 	logger.Warnw("No custom artwork, using the low-resolution Scryfall art_crop",
 		"face", face, "artCrop", cachePath)

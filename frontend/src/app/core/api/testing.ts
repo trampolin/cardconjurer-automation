@@ -28,6 +28,9 @@ export function makeCard(over: Partial<CardResult> = {}): CardResult {
     error: null,
     imageUrl: null,
     thumbnailUrl: null,
+    backName: null,
+    backImageUrl: null,
+    backThumbnailUrl: null,
     ...over,
   };
 }

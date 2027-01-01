@@ -150,8 +150,15 @@ func pwSourcePoint(x, y int, cx, cy, texW, texH float64) image.Point {
 // shadow, a black outline, a fill taken from the text box texture tex at a different
 // place (see pwSrcX), and a raised bevel (light edge top/left, dark edge bottom/right).
 func drawShield(dst, tex *image.RGBA, shape pwShape, cx, cy, w, h float64) {
+	drawShieldScaled(dst, tex, shape, cx, cy, w, h, 1)
+}
+
+// drawShieldScaled is drawShield with the outline, bevel and drop shadow widths multiplied
+// by k (the shield size itself is given by w and h).
+func drawShieldScaled(dst, tex *image.RGBA, shape pwShape, cx, cy, w, h, k float64) {
+	outline, bevel, drop := pwOutlinePx*k, pwBevelPx*k, pwDropPx*k
 	outer := pwPolygon(shape, cx, cy, w, h)
-	inner := pwPolygon(shape, cx, cy, w-2*pwOutlinePx, h-2*pwOutlinePx)
+	inner := pwPolygon(shape, cx, cy, w-2*outline, h-2*outline)
 	pad := int(pwDropPx) + 3
 	r := image.Rect(int(cx-w/2)-3, int(cy-h/2)-3, int(math.Ceil(cx+w/2))+pad, int(math.Ceil(cy+h/2))+pad).
 		Intersect(dst.Bounds())
@@ -164,7 +171,7 @@ func drawShield(dst, tex *image.RGBA, shape pwShape, cx, cy, w, h float64) {
 		for x := r.Min.X; x < r.Max.X; x++ {
 			fx, fy := float64(x), float64(y)
 			s0 := pwCoverage(outer, fx, fy)
-			shadow := pwCoverage(outer, fx-pwDropPx, fy-pwDropPx)
+			shadow := pwCoverage(outer, fx-drop, fy-drop)
 			if s0 == 0 && shadow == 0 {
 				continue
 			}
@@ -175,8 +182,8 @@ func drawShield(dst, tex *image.RGBA, shape pwShape, cx, cy, w, h float64) {
 				s1 := pwCoverage(inner, fx, fy)
 				var lit, dark float64
 				if s1 > 0 {
-					lit = s1 * (1 - pwCoverage(inner, fx-pwBevelPx, fy-pwBevelPx))
-					dark = s1 * (1 - pwCoverage(inner, fx+pwBevelPx, fy+pwBevelPx))
+					lit = s1 * (1 - pwCoverage(inner, fx-bevel, fy-bevel))
+					dark = s1 * (1 - pwCoverage(inner, fx+bevel, fy+bevel))
 				}
 				// Fallback: with no texture, or a source point outside it, the plate keeps
 				// the existing background as its fill. Unreachable today: the texture is

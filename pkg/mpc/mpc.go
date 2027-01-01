@@ -123,8 +123,12 @@ func (m *MPC) buildOrder(available []report.Result) (*Order, error) {
 		front := image{ID: filepath.Join(dir, name), Name: name, Query: r.Card.GetNameFront()}
 		var back *image
 		if r.HasBack {
-			backName := common.CardFileNameBack(m.config.ProjectName, r.Card)
-			back = &image{ID: filepath.Join(dir, backName), Name: backName, Query: r.Card.GetNameBack()}
+			backName := common.CardFileNameBackFace(m.config.ProjectName, r.Card, r.BackName)
+			query := r.BackName
+			if query == "" {
+				query = r.Card.GetNameBack()
+			}
+			back = &image{ID: filepath.Join(dir, backName), Name: backName, Query: query}
 		}
 		order.AddCard(r.Card.GetCount(), front, back)
 	}

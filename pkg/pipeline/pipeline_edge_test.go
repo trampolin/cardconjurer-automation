@@ -14,22 +14,25 @@ import (
 	"cardconjurer-automation/pkg/scryfall"
 )
 
-func TestAllSkippedNoLookup(t *testing.T) {
+// Skip-existing rows go through the (cached, batched) lookup so the layout decides.
+// When the lookup finds nothing, an existing front still counts as done.
+func TestAllSkippedLookupFailureTrustsDisk(t *testing.T) {
 	cards := []tcard{elves, angel}
 	e := newEnv(t, cards, func(c *Config) { c.SkipExisting = true })
 	for _, c := range cards {
 		touch(t, e.front(c))
+		e.src.failed[scryfall.Identifier{Set: c.set, CollectorNumber: c.cn}.Key()] = errors.New("HTTP 500")
 	}
 	res := e.run(t, context.Background(), 2)
 	for _, c := range cards {
 		status(t, res, c.front, report.StatusSkipped)
 	}
-	if len(e.src.lookups) != 0 || len(e.rf.cards) != 0 {
-		t.Errorf("lookups=%d renders=%d, want none", len(e.src.lookups), len(e.rf.cards))
+	if len(e.src.lookups) != 1 || len(e.rf.cards) != 0 {
+		t.Errorf("lookups=%d renders=%d, want one lookup and no renders", len(e.src.lookups), len(e.rf.cards))
 	}
 }
 
-func TestSkippedMixedWithRenderedLooksUpOnlyMissing(t *testing.T) {
+func TestSkippedMixedWithRenderedOneLookup(t *testing.T) {
 	cards := []tcard{elves, angel}
 	e := newEnv(t, cards, func(c *Config) { c.SkipExisting = true })
 	for _, c := range cards {
@@ -39,8 +42,8 @@ func TestSkippedMixedWithRenderedLooksUpOnlyMissing(t *testing.T) {
 	res := e.run(t, context.Background(), 2)
 	status(t, res, elves.front, report.StatusSkipped)
 	status(t, res, angel.front, report.StatusRendered)
-	if len(e.src.lookups) != 1 || len(e.src.lookups[0]) != 1 {
-		t.Errorf("lookups = %v, want one lookup of one identifier", e.src.lookups)
+	if len(e.src.lookups) != 1 || len(e.src.lookups[0]) != 2 {
+		t.Errorf("lookups = %v, want one lookup of both identifiers", e.src.lookups)
 	}
 }
 

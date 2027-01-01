@@ -116,7 +116,18 @@ func faceStem(faceName string, c CardInfo) string {
 // applied to the back face name. If it would equal the front stem (identical or
 // non-Latin face names), "_back" is appended so the two files never collide.
 func CardStemBack(c CardInfo) string {
-	stem := faceStem(c.GetNameBack(), c)
+	return CardStemBackFace(c, c.GetNameBack())
+}
+
+// CardStemBackFace is CardStemBack for an explicit back face name. Scryfall's back
+// face name is the source of truth for double-faced cards (a decklist row may name
+// only the front), so the pipeline, pkg/mpc and pkg/api pass it here. An empty
+// backName falls back to the decklist's back name.
+func CardStemBackFace(c CardInfo, backName string) string {
+	if backName == "" {
+		backName = c.GetNameBack()
+	}
+	stem := faceStem(backName, c)
 	if stem == CardStem(c) {
 		stem += "_back"
 	}
@@ -153,6 +164,12 @@ func CardFileName(project string, c CardInfo) string {
 // back face of a double-faced card.
 func CardFileNameBack(project string, c CardInfo) string {
 	return SanitizeProjectName(project) + "_" + CardStemBack(c) + ".png"
+}
+
+// CardFileNameBackFace is CardFileNameBack for an explicit back face name (see
+// CardStemBackFace).
+func CardFileNameBackFace(project string, c CardInfo, backName string) string {
+	return SanitizeProjectName(project) + "_" + CardStemBackFace(c, backName) + ".png"
 }
 
 // doubleFacedLayouts are the Scryfall layouts whose faces are two physical

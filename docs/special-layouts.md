@@ -5,6 +5,11 @@ not handle yet, as input for phase 6 ("More layouts", `docs/design-renderer.md`)
 This is a list, not a plan: which layouts to build, in which order and how they look
 in a 7th edition frame are user decisions and are not made here.
 
+Supported since 2027-01-01: `transform` and `modal_dfc`, including planeswalker faces;
+decisions in `docs/design-renderer.md`, "Double-faced cards". Faces with a Battle,
+Saga, Class or Case type line still fail. Sections A and C below still describe the
+state before that work where they mention these two layouts.
+
 ## What is supported today
 
 - `pkg/scryfall.ToRenderCard` accepts only Scryfall `layout: "normal"`. Every other
