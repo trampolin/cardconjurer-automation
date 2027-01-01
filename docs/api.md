@@ -201,7 +201,7 @@ Starts a job. `Content-Type: multipart/form-data`.
 | `decklist` | file | one of | CSV file (4-column format, see `decklist-formats`) |
 | `decklistText` | text | one of | CSV as text (same format) |
 | `skipExisting` | text `true`/`false` | no, default `false` | `--skip-existing` |
-| `darkTextOnWhite` | text `true`/`false` | no, default `false` | `--dark-text-on-white` |
+| `darkTextOnWhite` | text `true`/`false` | no, default `false` | `--dark-text-on-white`: black text on white and colorless non-artifact cards (not artifacts or lands) |
 | `modernTap` | text `true`/`false` | no, default `false` | `--modern-tap` |
 | `bottomText` | text | no | Field absent: default text. Present but empty or whitespace only: no bottom line. Otherwise the text |
 | `cardsFilter` | text | no | Comma-separated front-face names, trimmed, exact match like `--cards-filter`; empty = all cards |

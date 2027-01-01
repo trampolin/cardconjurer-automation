@@ -113,6 +113,7 @@ var sagaFixtures = []struct {
 	{"saga-knights-of-round", sagaKnights, nil, true},
 	{"saga-greatest-show", sagaGreatestShow, nil, true},
 	{"saga-bahamut", sagaBahamut, nil, true},
+	{"saga-bahamut-dark", sagaBahamut, []Option{WithDarkTextOnWhite()}, true},
 	{"dfc-fable-front", sagaFableFront, nil, true},
 	{"dfc-fable-back", sagaFableBack, nil, false},
 }

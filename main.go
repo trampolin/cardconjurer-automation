@@ -144,7 +144,7 @@ func run() int {
 	workers := flag.Int("workers", runtime.NumCPU(), "Number of parallel renderers")
 	skipExisting := flag.Bool("skip-existing", false, "Skip existing cards in the output directory")
 	cardback := flag.String("cardback", "", "Path to the common cardback image used for all slots without their own back (optional)")
-	darkText := flag.Bool("dark-text-on-white", false, "Draw black text instead of white on white cards")
+	darkText := flag.Bool("dark-text-on-white", false, "Draw black text instead of white on white and colorless (non-artifact) cards")
 	modernTap := flag.Bool("modern-tap", false, "Use the modern tap symbol instead of the old-style one")
 	bottomText := flag.String("bottom-text", render.DefaultBottomLine, "Text of the second bottom line; an explicitly empty or whitespace-only value omits it")
 	scryfallCache := flag.String("scryfall-cache", "", "Scryfall cache directory (default: <user cache dir>/cardconjurer-automation/scryfall)")

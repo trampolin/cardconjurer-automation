@@ -225,6 +225,15 @@ func TestDarkTextOnWhite(t *testing.T) {
 	if got := fieldColors(green, options{darkTextOnWhite: true}); !all(got, "white") {
 		t.Errorf("dark option must not touch green cards: %v", got)
 	}
+	colorless := Card{Name: "Void Spawn", ManaCost: "{5}", TypeLine: "Creature \u2014 Eldrazi",
+		Power: "4", Toughness: "4", Artist: "A"}
+	if got := fieldColors(colorless, options{darkTextOnWhite: true}); !all(got, "black") {
+		t.Errorf("dark colorless card = %v", got)
+	}
+	artifact := Card{Name: "Bauble", ManaCost: "{2}", TypeLine: "Artifact", Artist: "A"}
+	if got := fieldColors(artifact, options{darkTextOnWhite: true}); !all(got, "white") {
+		t.Errorf("dark option must not touch artifacts: %v", got)
+	}
 }
 
 func TestTapSymbolStyle(t *testing.T) {

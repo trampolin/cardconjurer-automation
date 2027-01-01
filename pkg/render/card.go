@@ -154,9 +154,10 @@ func WithArtFill(c color.Color) Option {
 }
 
 // WithDarkTextOnWhite draws title, type line, power/toughness, artist and bottom line in
-// black (without shadow) on white frames. The original 7th edition frame uses white text
-// there, which is hard to read in print. Other frames are not affected; lands are
-// excluded too (only the white frame letter "w" is changed).
+// black (without shadow) on white and colorless non-artifact frames. The original 7th
+// edition frame uses white text there, which is hard to read in print. Other frames are
+// not affected; artifacts and lands are excluded too (only the frame letters "w" and "c"
+// are changed).
 func WithDarkTextOnWhite() Option {
 	return func(o *options) { o.darkTextOnWhite = true }
 }

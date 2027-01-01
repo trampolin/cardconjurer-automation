@@ -186,8 +186,19 @@ func TestSagaManyMarkersOverflowOrFit(t *testing.T) {
 	}
 }
 
-func TestSagaDarkTextOnWhiteOnlyAffectsWhite(t *testing.T) {
-	for _, c := range []Card{sagaFlux, sagaBlink, sagaUrza} {
+func TestSagaDarkTextOnlyAffectsWhiteAndColorless(t *testing.T) {
+	bahamut, err := Render(sagaBahamut, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bahamutDark, err := Render(sagaBahamut, nil, WithDarkTextOnWhite())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if compareImages(bahamut, bahamutDark, 0) == 0 {
+		t.Error("colorless saga unchanged under WithDarkTextOnWhite")
+	}
+	for _, c := range []Card{sagaFlux, sagaBlink, sagaUrza, sagaGreatestShow} {
 		plain, err := Render(c, nil)
 		if err != nil {
 			t.Fatal(err)

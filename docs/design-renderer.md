@@ -58,6 +58,7 @@ golden images.
 | Legacy path | `main.go` switches to the native pipeline only (no `--renderer` flag) and drops the now meaningless `--base-url` and `--headless` flags. `pkg/cardconjurer` stayed in the tree, unused, until phase 3 deleted it and the chromedp dependency (done 2026-12-31). |
 | New CLI flags | `--dark-text-on-white` (default off), `--modern-tap` (default off = old-style tap), `--bottom-text` (default `Proxy - not for sale`), `--scryfall-cache` (default `os.UserCacheDir()/cardconjurer-automation/scryfall`). |
 | Live check | After the change, the tester may run one CLI run against Scryfall with 1-3 cards into a temp dir. |
+| Dark text scope (user, 2027-01-01) | `--dark-text-on-white` / `WithDarkTextOnWhite` applies to the white frame `w` and to the colorless non-artifact frame `c` (normal cards, planeswalkers, DFC faces, split halves, the colorless saga frame). Artifacts (`a`) and lands (`l`, incl. colorless lands) keep white text. Flag and option names stay unchanged. |
 
 ### Planeswalkers (user, 2026-12-31)
 

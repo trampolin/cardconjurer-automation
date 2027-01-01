@@ -146,6 +146,10 @@ func TestDarkTextLeavesOtherFramesIdentical(t *testing.T) {
 			OracleText: "{T}: Add {W}.", ColorIdentity: []string{"W"}, Artist: "A"},
 		"white basic": {Name: "Plains", TypeLine: "Basic Land \u2014 Plains",
 			ColorIdentity: []string{"W"}, Artist: "A"},
+		"artifact": {Name: "Bauble", ManaCost: "{2}", TypeLine: "Artifact",
+			OracleText: "{T}: Add {C}.", Artist: "A"},
+		"colorless land": {Name: "Waste Land", TypeLine: "Land",
+			OracleText: "{T}: Add {C}.", Artist: "A"},
 	}
 	for name, c := range cards {
 		t.Run(name, func(t *testing.T) {
@@ -157,6 +161,11 @@ func TestDarkTextLeavesOtherFramesIdentical(t *testing.T) {
 	w := fixtures[1].card
 	if pixEqual(mustRender(t, r, w), mustRender(t, r, w, WithDarkTextOnWhite())) {
 		t.Error("WithDarkTextOnWhite had no effect on a white card")
+	}
+	eldrazi := Card{Name: "Void Spawn", ManaCost: "{5}", TypeLine: "Creature \u2014 Eldrazi",
+		OracleText: "Annihilator 1", Power: "4", Toughness: "4", Artist: "A"}
+	if pixEqual(mustRender(t, r, eldrazi), mustRender(t, r, eldrazi, WithDarkTextOnWhite())) {
+		t.Error("WithDarkTextOnWhite had no effect on a colorless non-artifact card")
 	}
 }
 

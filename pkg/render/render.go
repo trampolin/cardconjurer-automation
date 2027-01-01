@@ -202,14 +202,20 @@ func hasPT(c Card) bool {
 	return strings.TrimSpace(c.Power) != "" && strings.TrimSpace(c.Toughness) != ""
 }
 
+// darkTextFrame reports whether WithDarkTextOnWhite applies to the frame letter: white
+// ("w") and colorless non-artifact ("c"). Artifacts ("a") and lands ("l") are excluded.
+func darkTextFrame(frame string) bool {
+	return frame == "w" || frame == "c"
+}
+
 // buildTexts tokenizes every text field of the card. Doing this before any drawing
 // makes unsupported input fail early.
 func buildTexts(c Card, o options, spec frameSpec, basic bool) ([]fieldText, error) {
 	// Light text with a shadow like the original frame, or black text without shadow on
-	// white frames when requested.
+	// white and colorless non-artifact frames when requested (see darkTextFrame).
 	light := color.Color(white)
 	shade := 1.0
-	if o.darkTextOnWhite && spec.Frame == "w" {
+	if o.darkTextOnWhite && darkTextFrame(spec.Frame) {
 		light, shade = black, 0
 	}
 	saga := IsSaga(c.TypeLine)

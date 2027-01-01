@@ -9,6 +9,7 @@ var variantFixtures = []struct {
 	{"serra-angel-dark", fixtures[1].card, []Option{WithDarkTextOnWhite()}},
 	{"wrath-of-god-dark", fixtures[2].card, []Option{WithDarkTextOnWhite()}},
 	{"planeswalker-elspeth-dark", planeswalkerFixtures[5].card, []Option{WithDarkTextOnWhite()}},
+	{"planeswalker-ugin-dark", planeswalkerFixtures[2].card, []Option{WithDarkTextOnWhite()}},
 }
 
 var pwJace = Card{

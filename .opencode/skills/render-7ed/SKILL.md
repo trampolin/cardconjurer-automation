@@ -46,7 +46,7 @@ img, err := render.Render(card, art)     // shared default renderer
   otherwise); their art comes from `WithSplitArt`.
 - Options: `WithoutBottomLine()`, `WithArtFill(color)` (nil ignored),
   `WithDarkTextOnWhite()` (black title/type/P/T/artist/bottom, no shadow, only frame
-  letter `w`, not lands; also on the white saga frame), `WithModernTapSymbol()`
+  letter `w` and `c`, not artifacts or lands; also on the white and colorless saga frames), `WithModernTapSymbol()`
   (default `{T}` is the old-style `symbols/oldtap.svg`), `WithSplitArt(first, second)`
   (art per split half, nil = art fill; ignored for other cards). Nil options are
   skipped.
@@ -367,7 +367,8 @@ retro saga (`packOldSaga.js` + `versionSaga.js`). Decisions and history:
   static first line, Ugin frf 1 with `−X`/`−10`, Jace, the Mind Sculptor wwk 31 with
   four abilities incl. `0`/`−12`, Teferi, Hero of Dominaria dom 207, Elspeth, Sun's
   Champion ths 9 for the white frame) and `variantFixtures` for option comparisons
-  (`serra-angel-dark`, `planeswalker-elspeth-dark`, `wrath-of-god-dark`).
+  (`serra-angel-dark`, `planeswalker-elspeth-dark`, `planeswalker-ugin-dark`,
+  `wrath-of-god-dark`; saga variants `saga-history-of-benalia-dark`, `saga-bahamut-dark`).
 - `dfcFixtures` (`dfc_fixtures_test.go`): Delver of Secrets, Jace, Vryn's Prodigy
   (planeswalker back), Huntmaster of the Fells (day/night), Shatterskull Smashing,
   Esika, Valki (modal) - goldens `dfc-*-front/back`, `mdfc-*-front/back`.
